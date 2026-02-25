@@ -1,3 +1,6 @@
+# DEPRECATED: This module is superseded by core/engine.py (vectorized).
+# Kept for reference and backward compatibility with bio/ module.
+
 import numpy as np
 import cmath
 

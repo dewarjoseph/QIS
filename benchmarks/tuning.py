@@ -1,4 +1,6 @@
 import numpy as np
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from sklearn.datasets import make_moons
 from sklearn.preprocessing import StandardScaler
@@ -23,24 +25,26 @@ def insight_generator(results):
             best_acc = acc
             best_params = r
             
-        if t > 0.1 and acc < 0.6:
+        if t > 0.5 and acc < 0.6:
             print(f"[T={t}, G={g}] State: DELIRIUM. High thermal noise disrupts coherence. Thoughts are fleeting.")
         elif g > 0.8 and acc < 0.6:
             print(f"[T={t}, G={g}] State: OBSESSION. High gravity creates deep wells (prejudice) that prevent learning new data.")
-        elif t < 0.05 and g > 0.3 and acc > 0.8:
+        elif t < 0.3 and g > 0.3 and acc > 0.7:
             print(f"[T={t}, G={g}] State: FLOW. Optimal balance of exploration (T) and focus (G).")
             
-    print(f"\nOptimal Constitution found: T={best_params['temp']}, G={best_params['gravity']}")
+    print(f"\nOptimal Constitution found: T={best_params.get('temp', '?')}, G={best_params.get('gravity', '?')}")
     return best_params
 
 def run_tuning():
     # Dataset
-    X, y = make_moons(n_samples=100, noise=0.3, random_state=42)
+    X, y = make_moons(n_samples=200, noise=0.3, random_state=42)
     X = StandardScaler().fit_transform(X)
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.3, random_state=42
+    )
     
-    temperatures = [0.01, 0.05, 0.1, 0.2]
-    gravities = [0.1, 0.5, 1.0]
+    temperatures = [0.1, 0.3, 0.5, 1.0]
+    gravities = [0.2, 0.5, 0.8, 1.2]
     
     results = []
     
@@ -52,10 +56,19 @@ def run_tuning():
     for i, t in enumerate(temperatures):
         for j, g in enumerate(gravities):
             print(f"Testing T={t}, G={g}...")
-            clf = EnergeticClassifier(epochs=10, temperature=t, gravity=g)
+            clf = EnergeticClassifier(
+                epochs=20,
+                num_hidden=12,
+                temperature=t,
+                gravity=g,
+                settle_steps=60,
+                nudge_strength=0.5,
+            )
             clf.fit(X_train, y_train)
             score = clf.score(X_test, y_test)
             energy = clf.total_energy_dissipated_
+            
+            print(f"  -> Acc: {score:.3f}")
             
             heatmap_acc[i, j] = score
             heatmap_ent[i, j] = energy
@@ -65,19 +78,19 @@ def run_tuning():
     # Visualize Heatmaps
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     
-    im1 = ax1.imshow(heatmap_acc, origin='lower', cmap='viridis')
+    im1 = ax1.imshow(heatmap_acc, origin='lower', cmap='viridis', vmin=0.4, vmax=1.0)
     ax1.set_xticks(range(len(gravities)))
     ax1.set_xticklabels(gravities)
     ax1.set_yticks(range(len(temperatures)))
     ax1.set_yticklabels(temperatures)
-    ax1.set_xlabel('Gravity (Attention)')
-    ax1.set_ylabel('Temperature (Noise)')
+    ax1.set_xlabel('Gravity (Coupling Strength)')
+    ax1.set_ylabel('Temperature (Initial Energy)')
     ax1.set_title('Accuracy Landscape')
     plt.colorbar(im1, ax=ax1)
     
     im2 = ax2.imshow(heatmap_ent, origin='lower', cmap='magma')
     ax2.set_xticks(range(len(gravities)))
-    ax1.set_xticklabels(gravities)
+    ax2.set_xticklabels(gravities)
     ax2.set_yticks(range(len(temperatures)))
     ax2.set_yticklabels(temperatures)
     ax2.set_xlabel('Gravity')
@@ -86,7 +99,8 @@ def run_tuning():
     plt.colorbar(im2, ax=ax2)
     
     plt.tight_layout()
-    plt.savefig('tuning_landscape.png')
+    plt.savefig('tuning_landscape.png', dpi=150)
+    plt.close()
     
     insight_generator(results)
 

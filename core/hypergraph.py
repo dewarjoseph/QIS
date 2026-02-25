@@ -1,3 +1,7 @@
+# DEPRECATED: This module is superseded by core/engine.py (vectorized).
+# The dense weight matrix in VectorizedEnergeticEngine replaces networkx.
+# Kept for reference and backward compatibility with bio/ module.
+
 import networkx as nx
 import numpy as np
 import cmath

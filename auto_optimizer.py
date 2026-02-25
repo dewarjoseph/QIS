@@ -13,17 +13,23 @@ sys.path.insert(0, str(parent_dir))
 from QIS import config
 from QIS.benchmarks.benchmark_classifiers import benchmark_energetic_only
 
+# Parameters that the optimizer can tune
+TUNABLE_PARAMS = {
+    'PLASTICITY_SCALE': (0.05, 2.0),
+    'THERMAL_COOLING': (0.005, 0.2),
+    'DECOHERENCE_FACTOR': (0.01, 0.5),
+    'CONNECTION_GROWTH': (0.001, 0.1),
+    'CONNECTION_DECAY': (0.001, 0.05),
+    'DAMPING': (0.3, 1.5),
+    'NUDGE_STRENGTH': (0.05, 2.0),
+    'DT': (0.01, 0.2),
+}
+
 def auto_optimize(generations=20):
     print(f"Starting Evolutionary Optimization for {generations} runs...")
     
-    # Baseline
-    current_params = {
-        'DECOHERENCE_FACTOR': config.DECOHERENCE_FACTOR,
-        'PLASTICITY_SCALE': config.PLASTICITY_SCALE,
-        'THERMAL_COOLING': config.THERMAL_COOLING,
-        'CONNECTION_GROWTH': config.CONNECTION_GROWTH,
-        'CONNECTION_DECAY': config.CONNECTION_DECAY
-    }
+    # Baseline — read from config
+    current_params = {k: getattr(config, k) for k in TUNABLE_PARAMS}
     
     best_params = current_params.copy()
     best_score = 0.0
@@ -31,20 +37,16 @@ def auto_optimize(generations=20):
     history = []
     
     for gen in range(generations):
-        # Mutate
+        # Mutate from best
         mutated_params = best_params.copy()
-        for k in mutated_params:
+        for k, (lo, hi) in TUNABLE_PARAMS.items():
             if random.random() < 0.5:
-                # Multiplicative mutation
                 change = random.uniform(0.8, 1.2)
-                mutated_params[k] *= change
+                mutated_params[k] = np.clip(mutated_params[k] * change, lo, hi)
                 
-        # Apply config
-        config.DECOHERENCE_FACTOR = mutated_params['DECOHERENCE_FACTOR']
-        config.PLASTICITY_SCALE = mutated_params['PLASTICITY_SCALE']
-        config.THERMAL_COOLING = mutated_params['THERMAL_COOLING']
-        config.CONNECTION_GROWTH = mutated_params['CONNECTION_GROWTH']
-        config.CONNECTION_DECAY = mutated_params['CONNECTION_DECAY']
+        # Apply to config module
+        for k, v in mutated_params.items():
+            setattr(config, k, v)
         
         # Run Benchmark
         try:
@@ -55,7 +57,7 @@ def auto_optimize(generations=20):
             print(f"Run failed: {e}")
             score = 0.0
             
-        print(f"Gen {gen}: Acc={score:.2f} | Params={json.dumps(mutated_params, indent=None)}")
+        print(f"Gen {gen}: Acc={score:.3f} | Params={json.dumps({k: round(v, 4) for k, v in mutated_params.items()})}")
         
         history.append({'gen': gen, 'score': score, 'params': mutated_params.copy()})
         
@@ -63,19 +65,16 @@ def auto_optimize(generations=20):
         if score > best_score:
             best_score = score
             best_params = mutated_params
-            print(f"  >>> NEW BEST! {best_score:.2f}")
-        else:
-            # Revert (Metropolis-Hastings could verify here, but simple HC for now)
-            pass
+            print(f"  >>> NEW BEST! {best_score:.3f}")
             
-    print("\noptimization Complete.")
-    print(f"Best Accuracy: {best_score}")
+    print("\nOptimization Complete.")
+    print(f"Best Accuracy: {best_score:.3f}")
     print("Best Parameters:")
-    print(json.dumps(best_params, indent=2))
+    print(json.dumps({k: round(v, 4) for k, v in best_params.items()}, indent=2))
     
-    # Save optimized config for the user
+    # Save optimized config
     with open('optimized_params.json', 'w') as f:
-        json.dump(best_params, f, indent=2)
+        json.dump({k: round(v, 6) for k, v in best_params.items()}, f, indent=2)
 
 if __name__ == "__main__":
     auto_optimize()

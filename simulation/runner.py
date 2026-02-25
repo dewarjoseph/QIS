@@ -1,3 +1,8 @@
+# DEPRECATED: This module is superseded by core/engine.py (vectorized).
+# The discrete-event simulation with heapq has been replaced by synchronous
+# batched time-stepping with Velocity-Verlet integration.
+# Kept for reference and backward compatibility.
+
 import heapq
 import numpy as np
 import matplotlib.pyplot as plt

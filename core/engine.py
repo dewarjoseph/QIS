@@ -101,24 +101,23 @@ class VectorizedEnergeticEngine:
     ):
         """Wire up a 3-layer topology with symmetric weights."""
         # Input -> Hidden
-        for i in input_ids:
-            for h in hidden_ids:
-                w = np.random.uniform(-weight_scale, weight_scale)
-                self.W[i, h] = w
-                self.W[h, i] = w
+        n_in, n_hid = len(input_ids), len(hidden_ids)
+        w_ih = np.random.uniform(-weight_scale, weight_scale, size=(n_in, n_hid))
+        self.W[np.ix_(input_ids, hidden_ids)] = w_ih
+        self.W[np.ix_(hidden_ids, input_ids)] = w_ih.T
+
         # Hidden -> Output
-        for h in hidden_ids:
-            for o in output_ids:
-                w = np.random.uniform(-weight_scale, weight_scale)
-                self.W[h, o] = w
-                self.W[o, h] = w
+        n_out = len(output_ids)
+        w_ho = np.random.uniform(-weight_scale, weight_scale, size=(n_hid, n_out))
+        self.W[np.ix_(hidden_ids, output_ids)] = w_ho
+        self.W[np.ix_(output_ids, hidden_ids)] = w_ho.T
+
         # Hidden -> Hidden (sparse)
-        for i, h1 in enumerate(hidden_ids):
-            for h2 in hidden_ids[i+1:]:
-                if np.random.rand() < 0.3:
-                    w = np.random.uniform(-weight_scale * 0.5, weight_scale * 0.5)
-                    self.W[h1, h2] = w
-                    self.W[h2, h1] = w
+        mask = np.random.rand(n_hid, n_hid) < 0.3
+        mask = np.triu(mask, k=1)
+        w_hh = np.random.uniform(-weight_scale * 0.5, weight_scale * 0.5, size=(n_hid, n_hid))
+        w_hh_sym = (w_hh * mask) + (w_hh * mask).T
+        self.W[np.ix_(hidden_ids, hidden_ids)] = w_hh_sym
 
         np.fill_diagonal(self.W, 0.0)
 

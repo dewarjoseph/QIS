@@ -218,7 +218,7 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
     # ------------------------------------------------------------------
     # Prediction
     # ------------------------------------------------------------------
-    def predict(self, X):
+    def predict(self, X, freeze_outputs=True):
         X = np.asarray(X, dtype=np.float64)
         predictions = np.empty(len(X), dtype=int)
 
@@ -231,14 +231,30 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
         for i, x_sample in enumerate(X_scaled):
             self.engine.soft_reset()
+
+            if freeze_outputs:
+                # Clamp outputs to 0 so they don't fabricate feedback into the hidden states
+                c_ids = np.concatenate([self.input_ids, self.output_ids])
+                c_vals = np.concatenate([x_sample, np.zeros(len(self.output_ids))])
+            else:
+                c_ids = self.input_ids
+                c_vals = x_sample
+
             states = self.engine.settle(
                 steps=infer_steps,
-                clamp_ids=self.input_ids,
-                clamp_values=x_sample,
+                clamp_ids=c_ids,
+                clamp_values=c_vals,
                 epsilon=self.epsilon,
                 momentum=self.momentum,
             )
-            out_vals = states[self.output_ids]
+
+            # Extract answers via inner product in Hilbert space of output weight embeddings
+            non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
+            state_embeddings = states[non_output_ids]
+            weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids]
+
+            # Compute inner products
+            out_vals = np.dot(state_embeddings, weight_embeddings)
 
             if len(out_vals) == 1:
                 predictions[i] = 1 if out_vals[0] > 0 else 0

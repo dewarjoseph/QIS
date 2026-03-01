@@ -40,6 +40,7 @@ class EnergeticNode:
         The 'Classical' value projected from the quantum state.
         Real component of the wavefunction, scaled by coherence magnitude.
         """
+        self.quantum_state = cmath.rect(self.magnitude, self.phase)
         return self.quantum_state.real
 
     @property
@@ -55,6 +56,7 @@ class EnergeticNode:
         self.phase = np.arccos(val)
         if np.random.rand() > 0.5: self.phase = -self.phase # Binary ambiguity
         self.magnitude = 1.0 # Clamping restores coherence (Preparation)
+        self.quantum_state = cmath.rect(self.magnitude, self.phase)
 
     def calculate_decoherence_rate(self):
         """
@@ -117,6 +119,7 @@ class EnergeticNode:
         # Apply drift to phase (effectively changing state)
         # Small angle approximation for drift
         self.phase += drift
+        self.quantum_state = cmath.rect(self.magnitude, self.phase)
         
         # Landauer Cost Calculation (for metrics)
         self.entropy += self.check_landauer_cost(drift)

@@ -19,6 +19,7 @@ SETTLE_STEPS = 80            # Steps to reach equilibrium per phase
 NUDGE_STRENGTH = 0.5         # Beta for weakly-clamped Eq. Prop. phase
 DAMPING = 0.8                # Velocity damping coefficient (Verlet)
 TIME_DILATION_FACTOR = 1.0   # Scale of proper time updates
+EQUILIBRIUM_THRESHOLD = 0.1  # Threshold for agentic loop to stop settling
 
 # Legacy alias (old spelling)
 TIME_DIALATION_FACTOR = TIME_DILATION_FACTOR

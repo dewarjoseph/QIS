@@ -165,6 +165,7 @@ class VectorizedEnergeticEngine:
         nudge_targets: np.ndarray | None = None,
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
+        inject_thermal_noise: bool = False,
     ):
         """One settling step: s += epsilon * (-dE/ds) + momentum * v.
 
@@ -189,17 +190,29 @@ class VectorizedEnergeticEngine:
 
         # Momentum-based update
         self.velocities = momentum * self.velocities + neg_dE
+
+        # Inject thermal noise scaled by internal energy
+        if inject_thermal_noise:
+            noise = np.random.normal(0, 1, self.N) * self.internal_energy
+            self.velocities += noise
+
         self.s += epsilon * self.velocities
+
+        # Apply Decoherence: decay raw states proportional to their energy
+        self.s -= config.DECOHERENCE_FACTOR * self.internal_energy * self.s
 
         # Re-clamp
         if clamp_ids is not None and len(clamp_ids) > 0:
             # Restore clamped values (done by caller via clamp_nodes)
             pass
 
-        # Update thermodynamic overlay
+        # Update thermodynamic overlay (stateful and cooled)
         signals = net_input
         errors = signals - self.s
-        self.internal_energy = 0.5 * errors ** 2
+        # Bound errors to avoid overflow
+        errors = np.clip(errors, -10.0, 10.0)
+        self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
+        self.internal_energy = np.clip(self.internal_energy, 0.0, 10.0) # bound internal energy
 
         self.time += self.dt
 

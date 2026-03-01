@@ -4,7 +4,6 @@
 
 import networkx as nx
 import numpy as np
-import cmath
 from QIS import config
 
 class AssociativeHypergraph(nx.Graph):

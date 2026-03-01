@@ -77,15 +77,27 @@ class ActiveInferenceEnvironment:
 
         detected_cliques = set()
 
-        for i in range(self.engine.N):
-            for j in range(i + 1, self.engine.N):
-                # Check for strong connection
-                if abs(self.engine.W[i, j]) > WEIGHT_THRESHOLD:
-                    # Check for similar states and low energy
-                    state_diff = abs(rho_s[i] - rho_s[j])
-                    if state_diff < STATE_SIMILARITY_TOLERANCE:
-                        if self.engine.internal_energy[i] < ENERGY_THRESHOLD and self.engine.internal_energy[j] < ENERGY_THRESHOLD:
-                            detected_cliques.add((i, j))
+        # Vectorized optimization
+        # 1. Strong connection mask
+        strong_conn = np.abs(self.engine.W) > WEIGHT_THRESHOLD
+
+        # 2. Similar states mask
+        state_diffs = np.abs(rho_s[:, None] - rho_s[None, :])
+        similar_states = state_diffs < STATE_SIMILARITY_TOLERANCE
+
+        # 3. Low energy mask
+        low_energy_nodes = self.engine.internal_energy < ENERGY_THRESHOLD
+        low_energy = low_energy_nodes[:, None] & low_energy_nodes[None, :]
+
+        # Combine masks and restrict to upper triangle (j > i)
+        valid_pairs = strong_conn & similar_states & low_energy
+        valid_pairs = np.triu(valid_pairs, k=1)
+
+        # Extract indices of valid pairs
+        i_indices, j_indices = np.where(valid_pairs)
+
+        # Build set of cliques
+        detected_cliques = set(zip(i_indices.tolist(), j_indices.tolist()))
 
         if detected_cliques:
             logger.info(f"Symbiogenesis Event Detected! Potential Committee Node candidates: {detected_cliques}")

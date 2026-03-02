@@ -19,6 +19,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 
 from core.engine import VectorizedEnergeticEngine, _rho
 import config
+import torch
 
 
 class EnergeticClassifier(BaseEstimator, ClassifierMixin):
@@ -171,18 +172,19 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                     momentum=self.momentum,
                 )
 
-                # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
-                # dW = (1/beta) * (rho(s_c)^T @ rho(s_c) - rho(s_f)^T @ rho(s_f)) / actual_bs
-                # Note: PyTorch tensor operations
-                outer_clamped = (s_clamped.T @ s_clamped)
-                outer_free = (s_free.T @ s_free)
-                dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
-                dW_accum = dW / actual_bs
+                    # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
+                    # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
+                    outer_clamped = torch.outer(s_clamped[0], s_clamped[0])
+                    outer_free = torch.outer(s_free[0], s_free[0])
+                    dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
+                    dW_accum += dW.cpu().numpy()
 
-                # track loss
-                out_free = s_free[:, self.output_ids]
-                target_tensor = s_free.new_tensor(target_batch)
-                epoch_loss += float(torch.sum((target_tensor - out_free) ** 2).item())
+                    # track loss
+                    out_free = s_free[0, self.output_ids].cpu().numpy()
+                    epoch_loss += float(np.sum((target_vals - out_free) ** 2))
+
+                # apply averaged weight update
+                dW_accum /= actual_bs
                 
                 # Zero diagonal of dW
                 dW_accum.fill_diagonal_(0.0)
@@ -229,8 +231,15 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
         # Fewer steps for inference
         infer_steps = max(20, self.settle_steps // 2)
 
+        # Adjust engine for batched inference
+        n_samples = len(X_scaled)
+        self.engine.set_batch_size(n_samples)
+        self.engine.soft_reset()
+
+        # Pre-compute constant indices
         if freeze_outputs:
             c_ids = np.concatenate([self.input_ids, self.output_ids])
+            # Create a batched buffer for clamped values (inputs + zero-clamped outputs)
             c_vals = np.zeros((n_samples, len(c_ids)))
             c_vals[:, :len(self.input_ids)] = X_scaled
         else:
@@ -239,27 +248,39 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
         non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
         # Weight embeddings are constant during the entire prediction call
-        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids] # (N_non_out, N_out)
+        # engine.W is a torch tensor, we convert it to numpy for computation or use torch
+        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids].cpu().numpy()
 
-        # Batch inference
-        self.engine.resize_batch(n_samples)
-        self.engine.soft_reset()
-
+        # Batched settle
         states = self.engine.settle(
             steps=infer_steps,
             clamp_ids=c_ids,
             clamp_values=c_vals,
             epsilon=self.epsilon,
             momentum=self.momentum,
-        ) # Returns shape (n_samples, N)
+        )
+        # Convert to numpy for post-processing
+        states_np = states.cpu().numpy()
 
+        # Extract answers via inner product in Hilbert space of output weight embeddings
+        # states_np has shape (batch_size, N)
+        state_embeddings = states_np[:, non_output_ids]
         # Extract answers via inner product in Hilbert space of output weight embeddings
         state_embeddings = states[:, non_output_ids] # (n_samples, N_non_out)
 
+        # Compute inner products: (batch_size, len(non_output_ids)) @ (len(non_output_ids), len(output_ids))
+        out_vals = np.dot(state_embeddings, weight_embeddings)
         # Compute inner products using pre-hoisted weight embeddings
         # batched dot product: (n_samples, N_non_out) @ (N_non_out, N_out) -> (n_samples, N_out)
         out_vals = torch.matmul(state_embeddings, weight_embeddings).cpu().numpy()
 
+        if out_vals.shape[1] == 1:
+            predictions = (out_vals[:, 0] > 0).astype(int)
+        else:
+            predictions = np.argmax(out_vals, axis=1)
+
+        # Restore engine to batch_size 1 to avoid unexpected state
+        self.engine.set_batch_size(1)
         if out_vals.shape[1] == 1:
             predictions = (out_vals[:, 0] > 0).astype(int)
         else:

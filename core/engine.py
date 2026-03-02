@@ -49,7 +49,7 @@ class VectorizedEnergeticEngine:
     internal_energy : float[N] — tracks prediction error magnitude
     """
 
-    def __init__(self, n_nodes: int, batch_size: int = 1, *, dt: float | None = None):
+    def __init__(self, n_nodes: int, *, dt: float | None = None, batch_size: int = 1):
         self.N = n_nodes
         self.batch_size = batch_size
         self.dt = dt if dt is not None else config.DT
@@ -62,15 +62,15 @@ class VectorizedEnergeticEngine:
             self.device = torch.device("cpu")
 
         # --- core state ---
-        self.s = torch.empty((self.batch_size, n_nodes), device=self.device).uniform_(-0.1, 0.1)
-        self.velocities = torch.zeros((self.batch_size, n_nodes), device=self.device)
+        self.s = torch.empty((batch_size, n_nodes), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((batch_size, n_nodes), device=self.device)
         self.biases = torch.zeros(n_nodes, device=self.device)
 
         # --- connectivity (symmetric weight matrix) ---
         self.W = torch.zeros((n_nodes, n_nodes), device=self.device)
 
         # --- thermodynamic overlay (derived metrics) ---
-        self.internal_energy = torch.full((self.batch_size, n_nodes), 0.5, device=self.device)
+        self.internal_energy = torch.full((batch_size, n_nodes), 0.5, device=self.device)
 
         # --- bookkeeping ---
         self.time = 0.0
@@ -99,19 +99,15 @@ class VectorizedEnergeticEngine:
     # ------------------------------------------------------------------
     # Energy functional
     # ------------------------------------------------------------------
-    def energy(self) -> float:
-        """Hopfield energy: E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s (Mean over batch)"""
+    def energy(self) -> torch.Tensor:
+        """Hopfield energy (batched): E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s (Mean over batch)"""
         rho_s = _rho(self.s)
-        # s: (B, N)
-        # W: (N, N)
-        # biases: (N)
-        s_sq = 0.5 * torch.sum(self.s * self.s, dim=1) # (B,)
-        # rho_s @ W @ rho_s^T diagonal is sum(rho_s * (rho_s @ W^T), dim=1)
-        w_term = 0.5 * torch.sum(rho_s * (rho_s @ self.W.T), dim=1) # (B,)
-        b_term = torch.sum(self.s * self.biases, dim=1) # (B,)
-
-        e = s_sq - w_term - b_term
-        return e.mean().item()
+        # Compute energy per sample in the batch
+        # s: (batch_size, N), W: (N, N), b: (N)
+        term1 = 0.5 * torch.sum(self.s * self.s, dim=1)
+        term2 = 0.5 * torch.sum(rho_s * (rho_s @ self.W), dim=1)
+        term3 = torch.sum(self.biases.unsqueeze(0) * self.s, dim=1)
+        return term1 - term2 - term3
 
     # ------------------------------------------------------------------
     # Initialisation helpers
@@ -200,7 +196,10 @@ class VectorizedEnergeticEngine:
             values = values.unsqueeze(0).expand(self.batch_size, -1)
 
         vals = torch.clamp(values, -0.99, 0.99)
-        if values.dim() == 1:
+        # Support clamping across the batch or specific samples
+        if vals.dim() == 1 and vals.shape[0] == len(node_ids):
+            self.s[:, node_ids] = torch.atanh(vals).unsqueeze(0)
+        elif vals.dim() == 2 and vals.shape[0] == self.batch_size:
             self.s[:, node_ids] = torch.atanh(vals)
         else:
             self.s[:, node_ids] = torch.atanh(vals)
@@ -217,6 +216,7 @@ class VectorizedEnergeticEngine:
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
         inject_thermal_noise: bool = False,
+        W_abs_sum: torch.Tensor | None = None,
     ):
         """One settling step: s += epsilon * (-dE/ds) + momentum * v.
 
@@ -227,10 +227,10 @@ class VectorizedEnergeticEngine:
         rho_p = _rho_prime(self.s)
 
         # Network input to each node
-        net_input = rho_s @ self.W.T  # batched matmul: (B, N) @ (N, N) -> (B, N)
+        net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
         # Negative energy gradient
-        neg_dE = -self.s + rho_p * net_input + self.biases
+        neg_dE = -self.s + rho_p * net_input + self.biases.unsqueeze(0)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -239,13 +239,8 @@ class VectorizedEnergeticEngine:
             if not isinstance(nudge_targets, torch.Tensor):
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
 
-            # support batched targets
-            if nudge_targets.dim() == 1:
-                nudge_err = nudge_targets - rho_s[:, nudge_ids]
-            else:
-                nudge_err = nudge_targets - rho_s[:, nudge_ids]
-
-            nudge_force = torch.zeros_like(self.s)
+            nudge_err = nudge_targets - rho_s[:, nudge_ids]
+            nudge_force = torch.zeros((self.batch_size, self.N), device=self.device)
             nudge_force[:, nudge_ids] = nudge_beta * nudge_err
             neg_dE += nudge_force
 
@@ -275,8 +270,9 @@ class VectorizedEnergeticEngine:
         self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
-        metabolic_tax = 0.001 * torch.sum(torch.abs(self.W), dim=1).unsqueeze(0) # (1, N)
-        self.internal_energy += metabolic_tax * self.dt
+        if W_abs_sum is None:
+            W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
+        self.internal_energy.add_(W_abs_sum, alpha=0.001)
 
         # Holographic Boundary Conditions: Treat clamped nodes as a heat bath
         if clamp_ids is not None and len(clamp_ids) > 0:
@@ -313,6 +309,10 @@ class VectorizedEnergeticEngine:
         if clamp_ids is not None and clamp_values is not None:
             self.clamp_nodes(clamp_ids, clamp_values)
 
+        # Precompute absolute weight sums to avoid recalculating in step()
+        # as W is guaranteed NOT to evolve during settling.
+        W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
+
         for _ in range(steps):
             self.step(
                 epsilon=epsilon,
@@ -321,6 +321,7 @@ class VectorizedEnergeticEngine:
                 nudge_targets=nudge_targets,
                 nudge_beta=nudge_beta,
                 momentum=momentum,
+                W_abs_sum=W_abs_sum,
             )
             # Re-clamp each step
             if clamp_ids is not None and clamp_values is not None:
@@ -335,14 +336,12 @@ class VectorizedEnergeticEngine:
         """Vectorized Hebbian growth/decay + wormhole formation."""
         rho_s = _rho(self.s)
 
-        # Thermodynamic overlay: calculate pairwise energy sum.
-        # Mean across batch to have a single consistent topology
-        mean_internal_energy = self.internal_energy.mean(dim=0)
-        E_sum = mean_internal_energy.unsqueeze(1) + mean_internal_energy.unsqueeze(0)
+        # Thermodynamic overlay: average internal energy across batch, then calculate pairwise energy sum
+        E_mean = self.internal_energy.mean(dim=0)
+        E_sum = E_mean.unsqueeze(1) + E_mean.unsqueeze(0)
         E_sum = torch.clamp(E_sum, 0.0, 20.0)
 
-        # Correlation-based growth on existing connections (mean outer product over batch)
-        # corr = 1/B * sum_b (rho_s_b @ rho_s_b^T)
+        # Correlation-based growth on existing connections (averaged over batch)
         corr = (rho_s.T @ rho_s) / self.batch_size
         growth = config.CONNECTION_GROWTH * torch.clamp(corr, min=0.0)
 
@@ -367,7 +366,7 @@ class VectorizedEnergeticEngine:
 
         # W = k_B * T * ln(2) * (number of erased bits)
         # using local constant 0.01 for k_B * ln(2)
-        landauer_heat = 0.01 * self.internal_energy * erased_counts # (B, N) * (N,) -> (B, N)
+        landauer_heat = 0.01 * self.internal_energy * erased_counts.unsqueeze(0)
         self.internal_energy += landauer_heat
 
         self.W[erasure_mask] = 0.0
@@ -378,10 +377,9 @@ class VectorizedEnergeticEngine:
         self.W.fill_diagonal_(0.0)
 
         # Wormhole formation
-        # Mean similarity over the batch for wormhole formation
-        # state_diff for one sample: |rho_s_i - rho_s_j|
-        state_diff = torch.abs(rho_s.unsqueeze(2) - rho_s.unsqueeze(1)) # (B, N, 1) - (B, 1, N) -> (B, N, N)
-        similarity = 1.0 - state_diff.mean(dim=0) / 2.0  # 0 to 1
+        rho_s_mean = rho_s.mean(dim=0)
+        state_diff = torch.abs(rho_s_mean.unsqueeze(1) - rho_s_mean.unsqueeze(0))
+        similarity = 1.0 - state_diff / 2.0  # 0 to 1
 
         # Ricci Curvature Flattening (Curvature Attraction)
         # Node pairs with high joint variance and high joint heat form geodesics
@@ -409,6 +407,20 @@ class VectorizedEnergeticEngine:
 
         # Final safety bounds on weights
         self.W = torch.clamp(self.W, -2.0, 2.0)
+
+    # ------------------------------------------------------------------
+    # Batch Management
+    # ------------------------------------------------------------------
+    def set_batch_size(self, new_batch_size: int):
+        """Resizes state tensors to accommodate a new batch size."""
+        if self.batch_size == new_batch_size:
+            return
+
+        self.batch_size = new_batch_size
+        self.s = torch.empty((new_batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((new_batch_size, self.N), device=self.device)
+        self.internal_energy = torch.full((new_batch_size, self.N), 0.5, device=self.device)
+        self.time = 0.0
 
     # ------------------------------------------------------------------
     # Diagnostics

@@ -13,11 +13,12 @@ The engine uses a Hopfield energy functional with tanh activation, ensuring
 guaranteed convergence and provably correct gradient computation.
 """
 
+import torch
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 
-from QIS.core.engine import VectorizedEnergeticEngine, _rho
-from QIS import config
+from core.engine import VectorizedEnergeticEngine, _rho
+import config
 
 
 class EnergeticClassifier(BaseEstimator, ClassifierMixin):
@@ -136,57 +137,55 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                 batch_idx = perm[start : start + bs]
                 actual_bs = len(batch_idx)
 
-                # accumulate weight deltas over the mini-batch
-                dW_accum = np.zeros_like(self.engine.W)
+                self.engine.resize_batch(actual_bs)
 
-                for i in batch_idx:
-                    x_sample = X_scaled[i]
-                    y_target = y[i]
-                    target_vals = self._encode_target(y_target, n_outputs)
+                # Vectorized batch processing
+                x_batch = X_scaled[batch_idx]
+                y_batch = y[batch_idx]
+                target_batch = np.array([self._encode_target(y_t, n_outputs) for y_t in y_batch])
 
-                    # === FREE PHASE ===
-                    self.engine.soft_reset()
-                    s_free = self.engine.settle(
-                        steps=self.settle_steps,
-                        clamp_ids=self.input_ids,
-                        clamp_values=x_sample,
-                        epsilon=self.epsilon,
-                        momentum=self.momentum,
-                    )
+                # === FREE PHASE ===
+                self.engine.soft_reset()
+                s_free = self.engine.settle(
+                    steps=self.settle_steps,
+                    clamp_ids=self.input_ids,
+                    clamp_values=x_batch,
+                    epsilon=self.epsilon,
+                    momentum=self.momentum,
+                )
 
-                    # === SAVE FREE-PHASE EQUILIBRIUM ===
-                    free_snapshot = self.engine.save_state()
+                # === SAVE FREE-PHASE EQUILIBRIUM ===
+                free_snapshot = self.engine.save_state()
 
-                    # === WEAKLY-CLAMPED PHASE ===
-                    # Start FROM the free-phase equilibrium
-                    self.engine.restore_state(free_snapshot)
-                    s_clamped = self.engine.settle(
-                        steps=self.settle_steps,
-                        clamp_ids=self.input_ids,
-                        clamp_values=x_sample,
-                        nudge_ids=self.output_ids,
-                        nudge_targets=target_vals,
-                        nudge_beta=self.nudge_strength,
-                        epsilon=self.epsilon,
-                        momentum=self.momentum,
-                    )
+                # === WEAKLY-CLAMPED PHASE ===
+                # Start FROM the free-phase equilibrium
+                self.engine.restore_state(free_snapshot)
+                s_clamped = self.engine.settle(
+                    steps=self.settle_steps,
+                    clamp_ids=self.input_ids,
+                    clamp_values=x_batch,
+                    nudge_ids=self.output_ids,
+                    nudge_targets=target_batch,
+                    nudge_beta=self.nudge_strength,
+                    epsilon=self.epsilon,
+                    momentum=self.momentum,
+                )
 
-                    # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
-                    # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
-                    outer_clamped = np.outer(s_clamped, s_clamped)
-                    outer_free = np.outer(s_free, s_free)
-                    dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
-                    dW_accum += dW
+                # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
+                # dW = (1/beta) * (rho(s_c)^T @ rho(s_c) - rho(s_f)^T @ rho(s_f)) / actual_bs
+                # Note: PyTorch tensor operations
+                outer_clamped = (s_clamped.T @ s_clamped)
+                outer_free = (s_free.T @ s_free)
+                dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
+                dW_accum = dW / actual_bs
 
-                    # track loss
-                    out_free = s_free[self.output_ids]
-                    epoch_loss += float(np.sum((target_vals - out_free) ** 2))
-
-                # apply averaged weight update
-                dW_accum /= actual_bs
+                # track loss
+                out_free = s_free[:, self.output_ids]
+                target_tensor = s_free.new_tensor(target_batch)
+                epoch_loss += float(torch.sum((target_tensor - out_free) ** 2).item())
                 
                 # Zero diagonal of dW
-                np.fill_diagonal(dW_accum, 0.0)
+                dW_accum.fill_diagonal_(0.0)
                 
                 # Symmetrize (required for Hopfield convergence)
                 dW_accum = 0.5 * (dW_accum + dW_accum.T)
@@ -198,7 +197,7 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
                 # Ensure symmetry
                 self.engine.W = 0.5 * (self.engine.W + self.engine.W.T)
-                np.fill_diagonal(self.engine.W, 0.0)
+                self.engine.W.fill_diagonal_(0.0)
 
             # Evolve topology between epochs
             self.engine.evolve_topology()
@@ -220,7 +219,8 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
     # ------------------------------------------------------------------
     def predict(self, X, freeze_outputs=True):
         X = np.asarray(X, dtype=np.float64)
-        predictions = np.empty(len(X), dtype=int)
+        n_samples = len(X)
+        predictions = np.empty(n_samples, dtype=int)
 
         # Use same scaling as training
         x_scale = 0.8 / (np.abs(X).max() + 1e-8)
@@ -229,45 +229,40 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
         # Fewer steps for inference
         infer_steps = max(20, self.settle_steps // 2)
 
-        # Pre-compute constant indices and weights to avoid redundant allocations in the loop
         if freeze_outputs:
             c_ids = np.concatenate([self.input_ids, self.output_ids])
-            # Pre-allocate buffer for clamped values (inputs + zero-clamped outputs)
-            c_vals_buffer = np.zeros(len(c_ids))
+            c_vals = np.zeros((n_samples, len(c_ids)))
+            c_vals[:, :len(self.input_ids)] = X_scaled
         else:
             c_ids = self.input_ids
+            c_vals = X_scaled
 
         non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
         # Weight embeddings are constant during the entire prediction call
-        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids]
+        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids] # (N_non_out, N_out)
 
-        for i, x_sample in enumerate(X_scaled):
-            self.engine.soft_reset()
+        # Batch inference
+        self.engine.resize_batch(n_samples)
+        self.engine.soft_reset()
 
-            if freeze_outputs:
-                # Copy x_sample into the pre-allocated buffer; remaining values are already zero
-                c_vals_buffer[:len(x_sample)] = x_sample
-                c_vals = c_vals_buffer
-            else:
-                c_vals = x_sample
+        states = self.engine.settle(
+            steps=infer_steps,
+            clamp_ids=c_ids,
+            clamp_values=c_vals,
+            epsilon=self.epsilon,
+            momentum=self.momentum,
+        ) # Returns shape (n_samples, N)
 
-            states = self.engine.settle(
-                steps=infer_steps,
-                clamp_ids=c_ids,
-                clamp_values=c_vals,
-                epsilon=self.epsilon,
-                momentum=self.momentum,
-            )
+        # Extract answers via inner product in Hilbert space of output weight embeddings
+        state_embeddings = states[:, non_output_ids] # (n_samples, N_non_out)
 
-            # Extract answers via inner product in Hilbert space of output weight embeddings
-            state_embeddings = states[non_output_ids]
+        # Compute inner products using pre-hoisted weight embeddings
+        # batched dot product: (n_samples, N_non_out) @ (N_non_out, N_out) -> (n_samples, N_out)
+        out_vals = torch.matmul(state_embeddings, weight_embeddings).cpu().numpy()
 
-            # Compute inner products using pre-hoisted weight embeddings
-            out_vals = np.dot(state_embeddings, weight_embeddings)
-
-            if len(out_vals) == 1:
-                predictions[i] = 1 if out_vals[0] > 0 else 0
-            else:
-                predictions[i] = int(np.argmax(out_vals))
+        if out_vals.shape[1] == 1:
+            predictions = (out_vals[:, 0] > 0).astype(int)
+        else:
+            predictions = np.argmax(out_vals, axis=1).astype(int)
 
         return predictions

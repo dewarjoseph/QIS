@@ -10,38 +10,63 @@ logger = logging.getLogger(__name__)
 def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_threshold=0.5, edge_threshold=0.4):
     """
     Identifies connected components (Committees) of nodes 
-    connected by strong lambda-edges.
+    connected by strong lambda-edges using batched label propagation on the GPU.
     """
-    is_cold = internal_energy < cold_threshold
-    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0].cpu().numpy()
+    if not isinstance(W, torch.Tensor):
+        W = torch.tensor(W)
+    if not isinstance(internal_energy, torch.Tensor):
+        internal_energy = torch.tensor(internal_energy)
 
-    strong_edges = torch.abs(W) > edge_threshold
+    device = W.device
+    N = W.shape[0]
 
-    visited = set()
+    # Mean over batch if internal_energy is 2D
+    if internal_energy.dim() == 2:
+        internal_energy_mean = internal_energy.mean(dim=0)
+    else:
+        internal_energy_mean = internal_energy
+
+    is_cold = internal_energy_mean < cold_threshold # (N,) boolean
+
+    # We only care about strong edges between cold nodes
+    strong_edges = (torch.abs(W) > edge_threshold) & is_cold.unsqueeze(0) & is_cold.unsqueeze(1)
+
+    # Initialize labels: each node has its own index
+    labels = torch.arange(N, device=device)
+    # Mask out non-cold nodes by giving them an invalid label (-1)
+    labels = torch.where(is_cold, labels, torch.full_like(labels, -1))
+
+    changed = True
+    while changed:
+        # For each node, find the max label among its neighbors AND itself
+        # Expand labels to (N, N) where row i represents labels to propagate to i
+        # Multiply by strong_edges to mask out non-neighbors
+        # (Neighbors not connected will effectively have 0 label, but we need to handle -1)
+
+        # We want to propagate the MAXIMUM valid label.
+        # We use a trick: out-of-bounds/non-edges get -1.
+        neighbor_labels = torch.where(strong_edges, labels.unsqueeze(0), torch.full((N, N), -1, device=device, dtype=torch.long))
+
+        # Add self-labels
+        neighbor_labels.diagonal().copy_(labels)
+
+        new_labels, _ = torch.max(neighbor_labels, dim=1)
+
+        # Keep non-cold nodes as -1
+        new_labels = torch.where(is_cold, new_labels, torch.full_like(new_labels, -1))
+
+        changed = not torch.equal(labels, new_labels)
+        labels = new_labels
+
+    # Group nodes by label
     committees = []
-
-    for start_node in cold_indices:
-        start_node = int(start_node)
-        if start_node in visited:
-            continue
-
-        committee = []
-        queue = [start_node]
-        visited.add(start_node)
-
-        while queue:
-            current = queue.pop(0)
-            committee.append(current)
-
-            neighbors = torch.nonzero(strong_edges[current], as_tuple=True)[0].cpu().numpy()
-            for neighbor in neighbors:
-                neighbor = int(neighbor)
-                if is_cold[neighbor].item() and neighbor not in visited:
-                    visited.add(neighbor)
-                    queue.append(neighbor)
-
-        if len(committee) > 1:
-            committees.append(committee)
+    # Find unique valid labels
+    unique_labels = torch.unique(labels)
+    for label in unique_labels:
+        if label != -1:
+            committee_nodes = torch.nonzero(labels == label, as_tuple=True)[0].cpu().numpy().tolist()
+            if len(committee_nodes) > 1:
+                committees.append(committee_nodes)
 
     return committees
 
@@ -79,8 +104,11 @@ class ActiveInferenceEnvironment:
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
             s_history.append(self.engine.s.clone())
 
-        # Shape will be [N]
-        fisher_diagonal = torch.var(torch.stack(s_history), dim=0)
+        # If running in batch, calculate mean variance across the batch
+        # s_history is list of (batch_size, N)
+        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # (batch_size, N) if batched
+        if fisher_diagonal.dim() == 2:
+            fisher_diagonal = fisher_diagonal.mean(dim=0)
         self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
 
         logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
@@ -108,7 +136,22 @@ class ActiveInferenceEnvironment:
 
         for c_nodes in committees:
             c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
-            pre_activation_states = self.engine.s[c_indices]
+            if self.engine.s.dim() == 2:
+                pre_activation_states = self.engine.s[:, c_indices]
+                rho_c = rho_s[:, c_indices].mean(dim=0)
+            else:
+                pre_activation_states = self.engine.s[c_indices]
+                rho_c = rho_s[c_indices]
+
+            int_energy_tensor = self.engine.internal_energy
+            if not isinstance(int_energy_tensor, torch.Tensor):
+                int_energy_tensor = torch.tensor(int_energy_tensor, dtype=torch.float32, device=self.engine.device)
+
+            if int_energy_tensor.dim() == 2:
+                internal_energy_sum = torch.sum(int_energy_tensor[:, c_indices].mean(dim=0)).item()
+            else:
+                internal_energy_sum = torch.sum(int_energy_tensor[c_indices]).item()
+
             state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
@@ -118,10 +161,12 @@ class ActiveInferenceEnvironment:
                 continue
 
             idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
-            w_subgraph = self.engine.W[idx1, idx2]
-            rho_c = rho_s[c_indices]
+            W_tensor = self.engine.W
+            if not isinstance(W_tensor, torch.Tensor):
+                W_tensor = torch.tensor(W_tensor, dtype=torch.float32, device=self.engine.device)
+            w_subgraph = W_tensor[idx1, idx2].to(dtype=rho_s.dtype)
+
             structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()
-            internal_energy_sum = torch.sum(self.engine.internal_energy[c_indices]).item()
             total_energy_conserved = structural_energy + internal_energy_sum
 
             valid_committees.append(c_indices.cpu().numpy())

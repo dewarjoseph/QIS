@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import logging
 from sentence_transformers import SentenceTransformer
+import config
 from core.engine import VectorizedEnergeticEngine
 from core.agent import ActiveInferenceEnvironment
 from core.viz import plot_network_topology
@@ -85,11 +86,61 @@ def main():
         # We'll just multiply by a small scalar if needed to drive activation
         # (unit vector max element is at most 1, usually smaller, so it fits nicely in [-1, 1])
 
+        # Social Laser Theory: The Social Pump
+        # Inject continuous 'Pump Energy' into all nodes
+        pump_energy = 0.5
+        env.engine.internal_energy += pump_energy
+
+        # Population Inversion: Monitor Hot vs Cold nodes
+        hot_nodes = (env.engine.internal_energy > 2.0).sum().item()
+        cold_nodes = (env.engine.internal_energy <= 2.0).sum().item()
+        inversion_ratio = hot_nodes / max(1, cold_nodes)
+        logger.info(f"Population Inversion Ratio: {inversion_ratio:.2f} (Hot: {hot_nodes}, Cold: {cold_nodes})")
+
         # Inject the embedding vector into the input nodes
         env.inject_data(input_ids, data_point)
 
         # Let the engine settle to thermodynamic equilibrium
         env.settle()
+
+        # Social Laser Theory: The Lasing Threshold & Resonance
+        lasing_threshold = 2.0
+
+        # Calculate degrees of all nodes to find hubs
+        degrees = torch.sum(torch.abs(env.engine.W), dim=1)
+        # Find top 10% hub nodes
+        k = max(1, int(0.1 * total_nodes))
+        hub_indices = torch.topk(degrees, k).indices
+
+        # Calculate resonance: average absolute activation of hub nodes
+        hub_activations = torch.tanh(env.engine.s[hub_indices])
+        resonance = torch.mean(torch.abs(hub_activations)).item()
+
+        logger.info(f"Hub Resonance: {resonance:.4f}")
+
+        if inversion_ratio > lasing_threshold and resonance > 0.5:
+            logger.info("💥 INFORMATION TSUNAMI TRIGGERED! Catastrophic macroscopic coherence! 💥")
+
+            # Phase Transition: Force massive, instantaneous formation of λ-connections
+            original_threshold = config.EQUILIBRIUM_THRESHOLD
+            config.EQUILIBRIUM_THRESHOLD = 0.0  # Temporarily override
+
+            # Fully connected graph with strong connections
+            env.engine.W.fill_(0.5)
+            env.engine.W.fill_diagonal_(0.0)
+
+            # Align the phase of all nodes to the seed data
+            # Determine alignment based on embedding properties
+            # We will repeatedly tile the embedding to cover all nodes
+            repeats = int(np.ceil(total_nodes / n_input))
+            tiled_embedding = data_point.repeat(repeats)[:total_nodes]
+            # Map embedding to valid node states [-1, 1] range using tanh
+            env.engine.s = torch.atanh(torch.clamp(torch.tanh(tiled_embedding), -0.99, 0.99))
+
+            logger.info("Phase Transition Complete: Global Collapse Logged.")
+
+            # Restore EQUILIBRIUM_THRESHOLD
+            config.EQUILIBRIUM_THRESHOLD = original_threshold
 
         # Evolve the topology and check for symbiogenesis
         valid_committees = env.action_evolution()

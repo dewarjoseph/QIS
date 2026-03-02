@@ -36,8 +36,8 @@ class VectorizedEnergeticEngine:
 
     Node state vectors
     ------------------
-    s           : float[N]   — real-valued node activations
-    velocities  : float[N]   — for momentum-based settling
+    s           : float[batch_size, N]   — real-valued node activations
+    velocities  : float[batch_size, N]   — for momentum-based settling
 
     Connectivity
     ------------
@@ -46,7 +46,7 @@ class VectorizedEnergeticEngine:
 
     Quantum overlay (derived, for visualization)
     ---------------------------------------------
-    internal_energy : float[N] — tracks prediction error magnitude
+    internal_energy : float[batch_size, N] — tracks prediction error magnitude
     """
 
     def __init__(self, n_nodes: int, *, dt: float | None = None, batch_size: int = 1):
@@ -210,9 +210,9 @@ class VectorizedEnergeticEngine:
     def step(
         self,
         epsilon: float = 0.5,
-        clamp_ids: np.ndarray | torch.Tensor | None = None,
-        nudge_ids: np.ndarray | torch.Tensor | None = None,
-        nudge_targets: np.ndarray | torch.Tensor | None = None,
+        clamp_ids: torch.Tensor | None = None,
+        nudge_ids: torch.Tensor | None = None,
+        nudge_targets: torch.Tensor | None = None,
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
         inject_thermal_noise: bool = False,
@@ -305,6 +305,19 @@ class VectorizedEnergeticEngine:
         if steps is None:
             steps = config.SETTLE_STEPS
 
+        # Hoist tensor conversions out of the high-frequency loop
+        if clamp_ids is not None:
+            if not isinstance(clamp_ids, torch.Tensor):
+                clamp_ids = torch.tensor(clamp_ids, dtype=torch.long, device=self.device)
+            if clamp_values is not None and not isinstance(clamp_values, torch.Tensor):
+                clamp_values = torch.tensor(clamp_values, dtype=self.s.dtype, device=self.device)
+
+        if nudge_ids is not None:
+            if not isinstance(nudge_ids, torch.Tensor):
+                nudge_ids = torch.tensor(nudge_ids, dtype=torch.long, device=self.device)
+            if nudge_targets is not None and not isinstance(nudge_targets, torch.Tensor):
+                nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
+
         # Initial clamp
         if clamp_ids is not None and clamp_values is not None:
             self.clamp_nodes(clamp_ids, clamp_values)
@@ -333,7 +346,9 @@ class VectorizedEnergeticEngine:
     # Topology evolution (called between epochs)
     # ------------------------------------------------------------------
     def evolve_topology(self):
-        """Vectorized Hebbian growth/decay + wormhole formation."""
+        """Vectorized Hebbian growth/decay + wormhole formation.
+        Averages across the batch dimension.
+        """
         rho_s = _rho(self.s)
 
         # Thermodynamic overlay: average internal energy across batch, then calculate pairwise energy sum

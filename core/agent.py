@@ -1,7 +1,7 @@
 import numpy as np
 import logging
-from QIS import config
-from QIS.core.engine import VectorizedEnergeticEngine, _rho
+import config
+from core.engine import VectorizedEnergeticEngine, _rho
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ class ActiveInferenceEnvironment:
         trigger structural updates.
         """
         self.engine.evolve_topology()
-        self.check_symbiogenesis()
+        return self.check_symbiogenesis()
 
     def check_symbiogenesis(self):
         """
@@ -134,6 +134,10 @@ class ActiveInferenceEnvironment:
             if state_variance >= VARIANCE_THRESHOLD:
                 continue
 
+            # Check size - if committee is small it might not matter, but keeping >= 2
+            if len(c_indices) < 2:
+                continue
+
             # Virtual Commodification: Calculate total structural energy conserved
             # 1. Structural energy of the sub-graph
             # 0.5 * rho_s[C] @ W[C][:, C] @ rho_s[C]
@@ -154,7 +158,7 @@ class ActiveInferenceEnvironment:
             })
 
         if not valid_committees:
-            return
+            return None
 
         # Part 2: Extracting the New Grammar (Ground Truth)
         greek_alphabet = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta',
@@ -248,3 +252,5 @@ class ActiveInferenceEnvironment:
         log_output.append("=========================================================\n")
 
         print("\n".join(log_output))
+
+        return valid_committees

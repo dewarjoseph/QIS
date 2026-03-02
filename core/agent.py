@@ -1,4 +1,5 @@
 import numpy as np
+import torch
 import logging
 import config
 from core.engine import VectorizedEnergeticEngine, _rho
@@ -6,7 +7,7 @@ from core.engine import VectorizedEnergeticEngine, _rho
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-def _find_committees(W, internal_energy, cold_threshold=0.05, edge_threshold=0.8):
+def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_threshold=0.05, edge_threshold=0.8):
     """
     Identifies connected components (Committees) of Cold nodes
     connected by strong lambda-edges.
@@ -15,16 +16,17 @@ def _find_committees(W, internal_energy, cold_threshold=0.05, edge_threshold=0.8
 
     # 1. Identify Cold Nodes
     is_cold = internal_energy < cold_threshold
-    cold_indices = np.where(is_cold)[0]
+    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0].cpu().numpy()
 
     # 2. Create Boolean Adjacency for Strong Edges
-    strong_edges = np.abs(W) > edge_threshold
+    strong_edges = torch.abs(W) > edge_threshold
 
     # 3. Custom BFS to find connected components among Cold nodes
     visited = set()
     committees = []
 
     for start_node in cold_indices:
+        start_node = int(start_node)
         if start_node in visited:
             continue
 
@@ -41,9 +43,10 @@ def _find_committees(W, internal_energy, cold_threshold=0.05, edge_threshold=0.8
             # 1. Connected by a strong edge
             # 2. Also "Cold"
             # 3. Not yet visited
-            neighbors = np.where(strong_edges[current])[0]
+            neighbors = torch.nonzero(strong_edges[current], as_tuple=True)[0].cpu().numpy()
             for neighbor in neighbors:
-                if is_cold[neighbor] and neighbor not in visited:
+                neighbor = int(neighbor)
+                if is_cold[neighbor].item() and neighbor not in visited:
                     visited.add(neighbor)
                     queue.append(neighbor)
 
@@ -66,7 +69,7 @@ class ActiveInferenceEnvironment:
         self.input_ids = None
         self.current_data = None
 
-    def inject_data(self, input_ids: np.ndarray, data: np.ndarray):
+    def inject_data(self, input_ids: np.ndarray, data: np.ndarray | torch.Tensor):
         """
         Observes new data by clamping it to input nodes.
         """
@@ -125,11 +128,12 @@ class ActiveInferenceEnvironment:
         rho_s = _rho(self.engine.s)
 
         for c_nodes in committees:
-            c_indices = np.array(c_nodes)
+            # Convert to torch tensor for indexing
+            c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
 
             # State Verification: Variance of pre-activation states must be near zero
             pre_activation_states = self.engine.s[c_indices]
-            state_variance = np.var(pre_activation_states)
+            state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
                 continue
@@ -141,18 +145,20 @@ class ActiveInferenceEnvironment:
             # Virtual Commodification: Calculate total structural energy conserved
             # 1. Structural energy of the sub-graph
             # 0.5 * rho_s[C] @ W[C][:, C] @ rho_s[C]
-            w_subgraph = self.engine.W[np.ix_(c_indices, c_indices)]
+            # Use meshgrid for indexing
+            idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
+            w_subgraph = self.engine.W[idx1, idx2]
             rho_c = rho_s[c_indices]
-            structural_energy = 0.5 * np.dot(rho_c, np.dot(w_subgraph, rho_c))
+            structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()
 
             # 2. Internal thermodynamic energy
-            internal_energy_sum = np.sum(self.engine.internal_energy[c_indices])
+            internal_energy_sum = torch.sum(self.engine.internal_energy[c_indices]).item()
 
             total_energy_conserved = structural_energy + internal_energy_sum
 
-            valid_committees.append(c_indices)
+            valid_committees.append(c_indices.cpu().numpy()) # Return numpy for outside world compatibility
             committee_stats.append({
-                'nodes': set(c_indices.tolist()),
+                'nodes': set(c_indices.cpu().numpy().tolist()),
                 'variance': state_variance,
                 'energy_conserved': total_energy_conserved
             })
@@ -177,9 +183,13 @@ class ActiveInferenceEnvironment:
             input_drivers = []
             if self.input_ids is not None:
                 # Weights from committee nodes to all input nodes
-                w_to_inputs = self.engine.W[np.ix_(c_indices, self.input_ids)]
+                input_tensor = torch.tensor(self.input_ids, dtype=torch.long, device=self.engine.device)
+                c_tensor = torch.tensor(c_indices, dtype=torch.long, device=self.engine.device)
+
+                idx_c, idx_in = torch.meshgrid(c_tensor, input_tensor, indexing='ij')
+                w_to_inputs = self.engine.W[idx_c, idx_in]
                 # Mean connection strength from committee to each input node
-                mean_w_to_inputs = np.mean(w_to_inputs, axis=0)
+                mean_w_to_inputs = torch.mean(w_to_inputs, dim=0).cpu().numpy()
 
                 # Get indices of inputs sorted by absolute connection strength
                 sorted_input_indices = np.argsort(np.abs(mean_w_to_inputs))[::-1]
@@ -212,17 +222,18 @@ class ActiveInferenceEnvironment:
 
         for i in range(num_committees):
             for j in range(i + 1, num_committees):
-                c_i_indices = valid_committees[i]
-                c_j_indices = valid_committees[j]
+                c_i_indices = torch.tensor(valid_committees[i], dtype=torch.long, device=self.engine.device)
+                c_j_indices = torch.tensor(valid_committees[j], dtype=torch.long, device=self.engine.device)
 
                 # Weights between constituent nodes of Committee A and Committee B
-                w_between = self.engine.W[np.ix_(c_i_indices, c_j_indices)]
+                idx_i, idx_j = torch.meshgrid(c_i_indices, c_j_indices, indexing='ij')
+                w_between = self.engine.W[idx_i, idx_j]
 
                 # Calculate the mean of all NON-ZERO edge weights
-                non_zero_weights = w_between[np.abs(w_between) > 0]
+                non_zero_weights = w_between[torch.abs(w_between) > 0]
 
                 if len(non_zero_weights) > 0:
-                    mean_strength = np.mean(non_zero_weights)
+                    mean_strength = torch.mean(non_zero_weights).item()
 
                     if np.abs(mean_strength) > 0.5:
                         name_i = committee_details[i]['name']

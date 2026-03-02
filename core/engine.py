@@ -199,6 +199,7 @@ class VectorizedEnergeticEngine:
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
         inject_thermal_noise: bool = False,
+        W_abs_sum: torch.Tensor | None = None,
     ):
         """One settling step: s += epsilon * (-dE/ds) + momentum * v.
 
@@ -252,7 +253,9 @@ class VectorizedEnergeticEngine:
         self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
-        self.internal_energy.add_(torch.sum(torch.abs(self.W), dim=1), alpha=0.001)
+        if W_abs_sum is None:
+            W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
+        self.internal_energy.add_(W_abs_sum, alpha=0.001)
 
         # Holographic Boundary Conditions: Treat clamped nodes as a heat bath
         if clamp_ids is not None and len(clamp_ids) > 0:
@@ -289,6 +292,10 @@ class VectorizedEnergeticEngine:
         if clamp_ids is not None and clamp_values is not None:
             self.clamp_nodes(clamp_ids, clamp_values)
 
+        # Precompute absolute weight sums to avoid recalculating in step()
+        # as W is guaranteed NOT to evolve during settling.
+        W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
+
         for _ in range(steps):
             self.step(
                 epsilon=epsilon,
@@ -297,6 +304,7 @@ class VectorizedEnergeticEngine:
                 nudge_targets=nudge_targets,
                 nudge_beta=nudge_beta,
                 momentum=momentum,
+                W_abs_sum=W_abs_sum,
             )
             # Re-clamp each step
             if clamp_ids is not None and clamp_values is not None:

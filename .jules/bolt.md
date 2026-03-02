@@ -1,0 +1,3 @@
+## 2024-05-18 - [Optimizing engine.py step() execution]
+**Learning:** PyTorch operations like `torch.sum(torch.abs(self.W), dim=1)` inside the high-frequency `step()` loop are a small but notable overhead for performance when `W` doesn't change during the settling phase.
+**Action:** Compute invariant properties like weight sums or net metabolic tax outside the `step()` loop when topology does not change (during `settle()`), or only apply the full calculation when `W` updates. But we need to verify if `W` changes during `settle()`. It explicitly says "Topology (W) is NOT evolved during settling."

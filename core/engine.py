@@ -15,7 +15,7 @@ All operations are fully vectorized with NumPy.
 """
 
 import numpy as np
-from QIS import config
+import config
 
 
 def _rho(x: np.ndarray) -> np.ndarray:

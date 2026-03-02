@@ -26,26 +26,6 @@ class EmbeddingData(BaseModel):
     embedding: List[float]
 
 @app.on_event("startup")
-async def startup_event():
-    global engine, env
-    logger.info("Initializing GPU Engine...")
-    n_input = 384
-    n_hidden = 1000
-    total_nodes = n_input + n_hidden
-
-    engine = VectorizedEnergeticEngine(n_nodes=total_nodes)
-
-    input_ids = np.arange(0, n_input)
-    hidden_ids = np.arange(n_input, total_nodes)
-    output_ids = np.array([], dtype=int)
-
-    engine.init_layered_topology(input_ids, hidden_ids, output_ids)
-    env = ActiveInferenceEnvironment(engine)
-    logger.info(f"Engine instantiated on {engine.device}")
-
-    # Start background loop
-    asyncio.create_task(background_processing_loop())
-
 async def background_processing_loop():
     global LATEST_GRAMMAR
     logger.info("Background processing loop started.")
@@ -62,27 +42,38 @@ async def background_processing_loop():
             data_point = torch.tensor(embedding_list, dtype=torch.float32, device=env.engine.device)
             env.inject_data(input_ids, data_point)
 
-            # Run physics
+            # Run physics (This will now run the 100-step Biological Cycle)
             env.settle()
-            valid_committees, grammar_text = env.action_evolution()
+            
+            # CORRECTED: It only returns valid_committees or None
+            valid_committees = env.action_evolution()
 
-            if grammar_text is not None:
+            if valid_committees is not None:
                 logger.info("Symbiogenesis Event Detected!")
-                LATEST_GRAMMAR = grammar_text
+                
+                # Safely grab the text we stored during check_symbiogenesis
+                LATEST_GRAMMAR = getattr(env, 'latest_grammar', "Committees formed but no grammar extracted.")
 
                 # Optional: generate visualization
-                committees_list = [c.tolist() for c in valid_committees]
-                plot_network_topology(
-                    W=env.engine.W,
-                    internal_energy=env.engine.internal_energy,
-                    committees=committees_list,
-                    filename="server_symbiogenesis_topology.png"
-                )
+                try:
+                    from core.viz import plot_network_topology
+                    committees_list = [c.tolist() for c in valid_committees]
+                    plot_network_topology(
+                        W=env.engine.W,
+                        internal_energy=env.engine.internal_energy,
+                        committees=committees_list,
+                        filename="server_symbiogenesis_topology.png"
+                    )
+                except Exception as viz_err:
+                    logger.warning(f"Could not generate plot: {viz_err}")
 
+            # Mark task done so the next chat message can be processed
             embedding_queue.task_done()
 
         except Exception as e:
             logger.error(f"Error in background processing loop: {e}")
+            # MUST mark task done even on error, otherwise the queue freezes forever
+            embedding_queue.task_done()
 
 @app.post("/inject", status_code=status.HTTP_202_ACCEPTED)
 async def inject_embedding(data: EmbeddingData):

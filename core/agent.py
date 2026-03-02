@@ -71,11 +71,17 @@ class ActiveInferenceEnvironment:
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
 
         # THE FREEZE
+        s_history = []
         for _ in range(80):
             self.engine.step(inject_thermal_noise=False, epsilon=0.1)
             if self.input_ids is not None:
                 self.engine.velocities[self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
+            s_history.append(self.engine.s.clone())
+
+        # Shape will be [N]
+        fisher_diagonal = torch.var(torch.stack(s_history), dim=0)
+        self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
 
         logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
 

@@ -4,7 +4,7 @@ import networkx as nx
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], filename: str = "symbiogenesis_topology.png"):
+def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], fisher_metric: np.ndarray | torch.Tensor | None = None, filename: str = "symbiogenesis_topology.png"):
     """
     Visualizes the physical matrix (W) using networkx and matplotlib.
     Nodes are colored based on internal_energy (Blue = Cold/Stable, Red = Hot/High-Error).
@@ -19,9 +19,13 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
     n_nodes = W.shape[0]
     G = nx.Graph()
 
-    # Add nodes with their internal energy as a feature
+    if isinstance(fisher_metric, torch.Tensor):
+        fisher_metric = fisher_metric.cpu().numpy()
+
+    # Add nodes with their internal energy and fisher metric as features
     for i in range(n_nodes):
-        G.add_node(i, energy=internal_energy[i])
+        fm = fisher_metric[i] if fisher_metric is not None else 0.0
+        G.add_node(i, energy=internal_energy[i], fisher_metric=fm)
 
     # Add edges based on the weight matrix W
     for i in range(n_nodes):
@@ -63,8 +67,17 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
 
     node_colors = [cmap((e - vmin) / (vmax - vmin)) for e in node_energies]
 
+    # Scale node size by fisher metric (Curvature)
+    base_size = 50
+    node_sizes = []
+    for i in range(n_nodes):
+        fm = G.nodes[i]['fisher_metric']
+        # Map fisher metric to a reasonable size multiplier
+        size_mult = 1.0 + (fm * 100.0) # Arbitrary scaling factor, adjust as needed
+        node_sizes.append(base_size * size_mult)
+
     # Draw nodes
-    nx.draw_networkx_nodes(G, pos, node_color=node_colors, node_size=100, edgecolors='black', linewidths=0.5, ax=ax)
+    nx.draw_networkx_nodes(G, pos, node_color=node_colors, node_size=node_sizes, edgecolors='black', linewidths=1.0, ax=ax)
 
     # Highlight Committees with bounding boxes
     if committees:
@@ -108,7 +121,7 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
                 bbox=dict(facecolor=box_color, alpha=0.5, edgecolor='none', boxstyle='round,pad=0.2')
             )
 
-    plt.title("Agentic Thermodynamic Topology\n(Blue: Cold/Stable, Red: Hot/High-Error)", fontsize=16)
+    plt.title("Agentic Thermodynamic Topology\n(Blue: Cold, Red: Hot | Size: Curvature/Fisher Info)", fontsize=16)
     plt.axis('off')
     plt.tight_layout()
     plt.savefig(filename, dpi=300, bbox_inches='tight')

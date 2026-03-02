@@ -4,11 +4,12 @@ from core.engine import VectorizedEnergeticEngine
 from core.agent import ActiveInferenceEnvironment
 
 def benchmark_check_symbiogenesis(n_nodes, iterations=100):
+    import torch
     engine = VectorizedEnergeticEngine(n_nodes)
 
-    # Randomly populate W to trigger conditions
-    engine.W = np.random.uniform(-1.0, 1.0, size=(n_nodes, n_nodes))
-    engine.internal_energy = np.random.uniform(0.0, 0.02, size=n_nodes)
+    # Randomly populate W to trigger conditions (as torch.Tensor to match core codebase)
+    engine.W = torch.tensor(np.random.uniform(-1.0, 1.0, size=(n_nodes, n_nodes)), dtype=torch.float32)
+    engine.internal_energy = torch.tensor(np.random.uniform(0.0, 0.02, size=n_nodes), dtype=torch.float32)
 
     env = ActiveInferenceEnvironment(engine)
 

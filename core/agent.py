@@ -46,14 +46,24 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     cold_indices = torch.nonzero(is_cold, as_tuple=True)[0]
 
     # Group nodes by their converged label
-    committees_dict = {}
-    for idx in cold_indices:
-        label = int(labels[idx].item())
-        if label not in committees_dict:
-            committees_dict[label] = []
-        committees_dict[label].append(int(idx.item()))
+    # Use GPU unique to avoid item() loops
+    cold_labels = labels[cold_indices]
+    unique_labels = torch.unique(cold_labels)
 
-    committees = [c for c in committees_dict.values() if len(c) > 1]
+    committees = []
+
+    # We can bring the labels and indices to CPU *once*
+    # to construct the final python lists for downstream formatting
+    cold_indices_cpu = cold_indices.cpu().numpy()
+    cold_labels_cpu = cold_labels.cpu().numpy()
+    unique_labels_cpu = unique_labels.cpu().numpy()
+
+    for label in unique_labels_cpu:
+        group_mask = (cold_labels_cpu == label)
+        group_indices = cold_indices_cpu[group_mask].tolist()
+        if len(group_indices) > 1:
+            committees.append(group_indices)
+
     return committees
 
 
@@ -70,15 +80,13 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
             c_i_indices = valid_committees[i]
             c_j_indices = valid_committees[j]
 
-            idx_i, idx_j = np.meshgrid(c_i_indices, c_j_indices, indexing='ij')
+            idx_i, idx_j = torch.meshgrid(torch.tensor(c_i_indices), torch.tensor(c_j_indices), indexing='ij')
             w_between = w_matrix[idx_i, idx_j]
-            if isinstance(w_between, torch.Tensor):
-                w_between = w_between.cpu().numpy()
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+            non_zero_weights = w_between[torch.abs(w_between) > 0]
 
             if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
+                mean_strength = torch.mean(torch.abs(non_zero_weights)).item()
                 if mean_strength > 0:
                     dist = 1.0 / mean_strength
                     dist_matrix[i, j] = dist
@@ -244,15 +252,6 @@ class ActiveInferenceEnvironment:
                 pre_activation_states = self.engine.s[c_indices]
                 rho_c = rho_s[c_indices]
 
-            int_energy_tensor = self.engine.internal_energy
-            if not isinstance(int_energy_tensor, torch.Tensor):
-                int_energy_tensor = torch.tensor(int_energy_tensor, dtype=torch.float32, device=self.engine.device)
-
-            if int_energy_tensor.dim() == 2:
-                internal_energy_sum = torch.sum(int_energy_tensor[:, c_indices].mean(dim=0)).item()
-            else:
-                internal_energy_sum = torch.sum(int_energy_tensor[c_indices]).item()
-
             state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
@@ -269,15 +268,20 @@ class ActiveInferenceEnvironment:
 
             w_subgraph = self.engine.W[idx1, idx2]
             rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
-            structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()
 
+            # Avoid single item() calls in loop, compute total energy here
             energy_1d = self.engine.internal_energy[0] if self.engine.internal_energy.dim() == 2 else self.engine.internal_energy
-            internal_energy_sum = torch.sum(energy_1d[c_indices]).item()
-            total_energy_conserved = structural_energy + internal_energy_sum
 
-            valid_committees.append(c_indices.cpu().numpy())
+            structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c))
+            internal_energy_sum = torch.sum(energy_1d[c_indices])
+
+            # Retrieve values together to minimize syncs
+            total_energy_conserved = (structural_energy + internal_energy_sum).item()
+
+            c_indices_list = c_indices.tolist()
+            valid_committees.append(c_indices_list)
             committee_stats.append({
-                'nodes': set(c_indices.cpu().numpy().tolist()),
+                'nodes': set(c_indices_list),
                 'variance': state_variance,
                 'energy_conserved': total_energy_conserved
             })
@@ -299,11 +303,15 @@ class ActiveInferenceEnvironment:
                 c_tensor = torch.tensor(c_indices, dtype=torch.long, device=self.engine.device)
                 idx_c, idx_in = torch.meshgrid(c_tensor, input_tensor, indexing='ij')
                 w_to_inputs = self.engine.W[idx_c, idx_in]
-                mean_w_to_inputs = torch.mean(w_to_inputs, dim=0).cpu().numpy()
-                sorted_input_indices = np.argsort(np.abs(mean_w_to_inputs))[::-1]
+                mean_w_to_inputs = torch.mean(w_to_inputs, dim=0)
+                sorted_input_indices = torch.argsort(torch.abs(mean_w_to_inputs), descending=True)
 
-                for idx in sorted_input_indices[:3]:
-                    w_val = mean_w_to_inputs[idx]
+                # Move top 3 values and indices to CPU at once to avoid sync loops
+                top_k = min(3, len(sorted_input_indices))
+                top_indices = sorted_input_indices[:top_k].cpu().numpy()
+                top_w_vals = mean_w_to_inputs[top_indices].cpu().numpy()
+
+                for idx, w_val in zip(top_indices, top_w_vals):
                     if abs(w_val) > 0.01:
                         original_input_node = self.input_ids[idx]
                         input_drivers.append(f"{original_input_node} (w={w_val:.2f})")

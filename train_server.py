@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import torch
 import numpy as np
 from fastapi import FastAPI, BackgroundTasks, status
@@ -91,4 +92,5 @@ async def get_grammar():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("train_server:app", host="0.0.0.0", port=8000, reload=True)
+    host = os.getenv("HOST", "127.0.0.1")
+    uvicorn.run("train_server:app", host=host, port=8000, reload=True)

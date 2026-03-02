@@ -229,15 +229,26 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
         # Fewer steps for inference
         infer_steps = max(20, self.settle_steps // 2)
 
+        # Pre-compute constant indices and weights to avoid redundant allocations in the loop
+        if freeze_outputs:
+            c_ids = np.concatenate([self.input_ids, self.output_ids])
+            # Pre-allocate buffer for clamped values (inputs + zero-clamped outputs)
+            c_vals_buffer = np.zeros(len(c_ids))
+        else:
+            c_ids = self.input_ids
+
+        non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
+        # Weight embeddings are constant during the entire prediction call
+        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids]
+
         for i, x_sample in enumerate(X_scaled):
             self.engine.soft_reset()
 
             if freeze_outputs:
-                # Clamp outputs to 0 so they don't fabricate feedback into the hidden states
-                c_ids = np.concatenate([self.input_ids, self.output_ids])
-                c_vals = np.concatenate([x_sample, np.zeros(len(self.output_ids))])
+                # Copy x_sample into the pre-allocated buffer; remaining values are already zero
+                c_vals_buffer[:len(x_sample)] = x_sample
+                c_vals = c_vals_buffer
             else:
-                c_ids = self.input_ids
                 c_vals = x_sample
 
             states = self.engine.settle(
@@ -249,11 +260,9 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
             )
 
             # Extract answers via inner product in Hilbert space of output weight embeddings
-            non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
             state_embeddings = states[non_output_ids]
-            weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids]
 
-            # Compute inner products
+            # Compute inner products using pre-hoisted weight embeddings
             out_vals = np.dot(state_embeddings, weight_embeddings)
 
             if len(out_vals) == 1:

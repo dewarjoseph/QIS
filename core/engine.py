@@ -49,8 +49,9 @@ class VectorizedEnergeticEngine:
     internal_energy : float[N] — tracks prediction error magnitude
     """
 
-    def __init__(self, n_nodes: int, *, dt: float | None = None):
+    def __init__(self, n_nodes: int, *, dt: float | None = None, batch_size: int = 1):
         self.N = n_nodes
+        self.batch_size = batch_size
         self.dt = dt if dt is not None else config.DT
 
         if torch.cuda.is_available():
@@ -61,15 +62,15 @@ class VectorizedEnergeticEngine:
             self.device = torch.device("cpu")
 
         # --- core state ---
-        self.s = torch.empty(n_nodes, device=self.device).uniform_(-0.1, 0.1)
-        self.velocities = torch.zeros(n_nodes, device=self.device)
+        self.s = torch.empty((batch_size, n_nodes), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((batch_size, n_nodes), device=self.device)
         self.biases = torch.zeros(n_nodes, device=self.device)
 
         # --- connectivity (symmetric weight matrix) ---
         self.W = torch.zeros((n_nodes, n_nodes), device=self.device)
 
         # --- thermodynamic overlay (derived metrics) ---
-        self.internal_energy = torch.full((n_nodes,), 0.5, device=self.device)
+        self.internal_energy = torch.full((batch_size, n_nodes), 0.5, device=self.device)
 
         # --- bookkeeping ---
         self.time = 0.0
@@ -88,15 +89,15 @@ class VectorizedEnergeticEngine:
     # ------------------------------------------------------------------
     # Energy functional
     # ------------------------------------------------------------------
-    def energy(self) -> float:
-        """Hopfield energy: E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s"""
+    def energy(self) -> torch.Tensor:
+        """Hopfield energy (batched): E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s"""
         rho_s = _rho(self.s)
-        e = (
-            0.5 * torch.dot(self.s, self.s)
-            - 0.5 * torch.dot(rho_s, self.W @ rho_s)
-            - torch.dot(self.biases, self.s)
-        )
-        return e.item()
+        # Compute energy per sample in the batch
+        # s: (batch_size, N), W: (N, N), b: (N)
+        term1 = 0.5 * torch.sum(self.s * self.s, dim=1)
+        term2 = 0.5 * torch.sum(rho_s * (rho_s @ self.W), dim=1)
+        term3 = torch.sum(self.biases.unsqueeze(0) * self.s, dim=1)
+        return term1 - term2 - term3
 
     # ------------------------------------------------------------------
     # Initialisation helpers
@@ -178,7 +179,13 @@ class VectorizedEnergeticEngine:
             values = torch.tensor(values, dtype=self.s.dtype, device=self.device)
 
         vals = torch.clamp(values, -0.99, 0.99)
-        self.s[node_ids] = torch.atanh(vals)
+        # Support clamping across the batch or specific samples
+        if vals.dim() == 1 and vals.shape[0] == len(node_ids):
+            self.s[:, node_ids] = torch.atanh(vals).unsqueeze(0)
+        elif vals.dim() == 2 and vals.shape[0] == self.batch_size:
+            self.s[:, node_ids] = torch.atanh(vals)
+        else:
+            self.s[:, node_ids] = torch.atanh(vals)
 
     # ------------------------------------------------------------------
     # Settling dynamics
@@ -202,10 +209,10 @@ class VectorizedEnergeticEngine:
         rho_p = _rho_prime(self.s)
 
         # Network input to each node
-        net_input = self.W @ rho_s  # single matmul
+        net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
         # Negative energy gradient
-        neg_dE = -self.s + rho_p * net_input + self.biases
+        neg_dE = -self.s + rho_p * net_input + self.biases.unsqueeze(0)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -213,9 +220,10 @@ class VectorizedEnergeticEngine:
                 nudge_ids = torch.tensor(nudge_ids, dtype=torch.long, device=self.device)
             if not isinstance(nudge_targets, torch.Tensor):
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
-            nudge_err = nudge_targets - rho_s[nudge_ids]
-            nudge_force = torch.zeros(self.N, device=self.device)
-            nudge_force[nudge_ids] = nudge_beta * nudge_err
+
+            nudge_err = nudge_targets - rho_s[:, nudge_ids]
+            nudge_force = torch.zeros((self.batch_size, self.N), device=self.device)
+            nudge_force[:, nudge_ids] = nudge_beta * nudge_err
             neg_dE += nudge_force
 
         # Momentum-based update
@@ -223,7 +231,7 @@ class VectorizedEnergeticEngine:
 
         # Inject thermal noise scaled by internal energy
         if inject_thermal_noise:
-            noise = torch.randn(self.N, device=self.device) * self.internal_energy
+            noise = torch.randn((self.batch_size, self.N), device=self.device) * self.internal_energy
             self.velocities += noise
 
         self.s += epsilon * self.velocities
@@ -253,7 +261,7 @@ class VectorizedEnergeticEngine:
                 clamp_ids_tensor = torch.tensor(clamp_ids, dtype=torch.long, device=self.device)
             else:
                 clamp_ids_tensor = clamp_ids
-            self.internal_energy[clamp_ids_tensor] = 1.0  # Constant temperature bath
+            self.internal_energy[:, clamp_ids_tensor] = 1.0  # Constant temperature bath
 
         self.internal_energy = torch.clamp(self.internal_energy, 0.0, 10.0) # bound internal energy
 
@@ -304,12 +312,13 @@ class VectorizedEnergeticEngine:
         """Vectorized Hebbian growth/decay + wormhole formation."""
         rho_s = _rho(self.s)
 
-        # Thermodynamic overlay: calculate pairwise energy sum
-        E_sum = self.internal_energy.unsqueeze(1) + self.internal_energy.unsqueeze(0)
+        # Thermodynamic overlay: average internal energy across batch, then calculate pairwise energy sum
+        E_mean = self.internal_energy.mean(dim=0)
+        E_sum = E_mean.unsqueeze(1) + E_mean.unsqueeze(0)
         E_sum = torch.clamp(E_sum, 0.0, 20.0)
 
-        # Correlation-based growth on existing connections
-        corr = torch.outer(rho_s, rho_s)
+        # Correlation-based growth on existing connections (averaged over batch)
+        corr = (rho_s.T @ rho_s) / self.batch_size
         growth = config.CONNECTION_GROWTH * torch.clamp(corr, min=0.0)
 
         # Thermodynamic Pruning: decay scales with local thermal energy at the edge
@@ -333,7 +342,7 @@ class VectorizedEnergeticEngine:
 
         # W = k_B * T * ln(2) * (number of erased bits)
         # using local constant 0.01 for k_B * ln(2)
-        landauer_heat = 0.01 * self.internal_energy * erased_counts
+        landauer_heat = 0.01 * self.internal_energy * erased_counts.unsqueeze(0)
         self.internal_energy += landauer_heat
 
         self.W[erasure_mask] = 0.0
@@ -344,7 +353,8 @@ class VectorizedEnergeticEngine:
         self.W.fill_diagonal_(0.0)
 
         # Wormhole formation
-        state_diff = torch.abs(rho_s.unsqueeze(1) - rho_s.unsqueeze(0))
+        rho_s_mean = rho_s.mean(dim=0)
+        state_diff = torch.abs(rho_s_mean.unsqueeze(1) - rho_s_mean.unsqueeze(0))
         similarity = 1.0 - state_diff / 2.0  # 0 to 1
 
         # Ricci Curvature Flattening (Curvature Attraction)
@@ -373,6 +383,20 @@ class VectorizedEnergeticEngine:
 
         # Final safety bounds on weights
         self.W = torch.clamp(self.W, -2.0, 2.0)
+
+    # ------------------------------------------------------------------
+    # Batch Management
+    # ------------------------------------------------------------------
+    def set_batch_size(self, new_batch_size: int):
+        """Resizes state tensors to accommodate a new batch size."""
+        if self.batch_size == new_batch_size:
+            return
+
+        self.batch_size = new_batch_size
+        self.s = torch.empty((new_batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((new_batch_size, self.N), device=self.device)
+        self.internal_energy = torch.full((new_batch_size, self.N), 0.5, device=self.device)
+        self.time = 0.0
 
     # ------------------------------------------------------------------
     # Diagnostics

@@ -164,7 +164,7 @@ class ActiveInferenceEnvironment:
             })
 
         if not valid_committees:
-            return None
+            return None, None
 
         # Part 2: Extracting the New Grammar (Ground Truth)
         greek_alphabet = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta',
@@ -262,6 +262,7 @@ class ActiveInferenceEnvironment:
 
         log_output.append("=========================================================\n")
 
-        print("\n".join(log_output))
+        extracted_grammar_text = "\n".join(log_output)
+        print(extracted_grammar_text)
 
-        return valid_committees
+        return valid_committees, extracted_grammar_text

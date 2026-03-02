@@ -302,8 +302,20 @@ class VectorizedEnergeticEngine:
         # Thermodynamic Pruning: decay scales with local thermal energy at the edge
         decay = config.CONNECTION_DECAY * torch.abs(self.W) * (1.0 + E_sum)
 
+        W_prev = self.W.clone()
         self.W += (growth - decay) * self.dt
-        self.W[torch.abs(self.W) < 0.005] = 0.0
+
+        # Landauer Erasure Tax
+        erasure_mask = (torch.abs(self.W) < 0.005) & (W_prev != 0.0)
+        # Since W is symmetric, we can just sum along dim=1 to get erased edges per node
+        erased_counts = erasure_mask.sum(dim=1).float()
+
+        # W = k_B * T * ln(2) * (number of erased bits)
+        # using local constant 0.01 for k_B * ln(2)
+        landauer_heat = 0.01 * self.internal_energy * erased_counts
+        self.internal_energy += landauer_heat
+
+        self.W[erasure_mask] = 0.0
         self.W = torch.clamp(self.W, -2.0, 2.0)
 
         # Symmetrize
@@ -314,9 +326,17 @@ class VectorizedEnergeticEngine:
         state_diff = torch.abs(rho_s.unsqueeze(1) - rho_s.unsqueeze(0))
         similarity = 1.0 - state_diff / 2.0  # 0 to 1
 
-        # Thermodynamic Resonance: exponential penalty for high energy nodes
-        thermo_penalty = torch.exp(-E_sum)
-        prob = similarity * config.WORMHOLE_PROB * thermo_penalty
+        # Ricci Curvature Flattening (Curvature Attraction)
+        # Node pairs with high joint variance and high joint heat form geodesics
+        if hasattr(self, 'fisher_metric'):
+            fisher_product = self.fisher_metric.unsqueeze(1) * self.fisher_metric.unsqueeze(0)
+            curvature_attraction = E_sum * fisher_product
+        else:
+            curvature_attraction = 0.0
+
+        # Scale base probability by the curvature attraction
+        prob = similarity * config.WORMHOLE_PROB * (1.0 + curvature_attraction)
+        prob = torch.clamp(prob, 0.0, 1.0) # Ensure it remains a valid probability
 
         tunnels = torch.rand((self.N, self.N), device=self.device) < prob
         tunnels &= (self.W == 0.0)

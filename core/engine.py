@@ -11,21 +11,22 @@ The quantum-thermodynamic interpretation (phases, decoherence, entropy)
 is layered on top as derived metrics for visualization and topology
 evolution, without interfering with the gradient computation.
 
-All operations are fully vectorized with NumPy.
+All operations are fully vectorized with PyTorch.
 """
 
 import numpy as np
+import torch
 import config
 
 
-def _rho(x: np.ndarray) -> np.ndarray:
+def _rho(x: torch.Tensor) -> torch.Tensor:
     """Activation function: tanh."""
-    return np.tanh(x)
+    return torch.tanh(x)
 
 
-def _rho_prime(x: np.ndarray) -> np.ndarray:
+def _rho_prime(x: torch.Tensor) -> torch.Tensor:
     """Derivative of tanh."""
-    t = np.tanh(x)
+    t = torch.tanh(x)
     return 1.0 - t * t
 
 
@@ -52,16 +53,23 @@ class VectorizedEnergeticEngine:
         self.N = n_nodes
         self.dt = dt if dt is not None else config.DT
 
+        if torch.cuda.is_available():
+            self.device = torch.device("cuda")
+        elif torch.backends.mps.is_available():
+            self.device = torch.device("mps")
+        else:
+            self.device = torch.device("cpu")
+
         # --- core state ---
-        self.s = np.random.uniform(-0.1, 0.1, size=n_nodes)
-        self.velocities = np.zeros(n_nodes)
-        self.biases = np.zeros(n_nodes)
+        self.s = torch.empty(n_nodes, device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros(n_nodes, device=self.device)
+        self.biases = torch.zeros(n_nodes, device=self.device)
 
         # --- connectivity (symmetric weight matrix) ---
-        self.W = np.zeros((n_nodes, n_nodes))
+        self.W = torch.zeros((n_nodes, n_nodes), device=self.device)
 
         # --- thermodynamic overlay (derived metrics) ---
-        self.internal_energy = np.full(n_nodes, 0.5)
+        self.internal_energy = torch.full((n_nodes,), 0.5, device=self.device)
 
         # --- bookkeeping ---
         self.time = 0.0
@@ -69,13 +77,13 @@ class VectorizedEnergeticEngine:
     # ------------------------------------------------------------------
     # Observables
     # ------------------------------------------------------------------
-    def get_states(self) -> np.ndarray:
+    def get_states(self) -> torch.Tensor:
         """Observable node activations (after nonlinearity)."""
         return _rho(self.s)
 
-    def get_raw_states(self) -> np.ndarray:
+    def get_raw_states(self) -> torch.Tensor:
         """Raw pre-activation states."""
-        return self.s.copy()
+        return self.s.clone()
 
     # ------------------------------------------------------------------
     # Energy functional
@@ -83,11 +91,12 @@ class VectorizedEnergeticEngine:
     def energy(self) -> float:
         """Hopfield energy: E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s"""
         rho_s = _rho(self.s)
-        return float(
-            0.5 * np.dot(self.s, self.s)
-            - 0.5 * rho_s @ self.W @ rho_s
-            - np.dot(self.biases, self.s)
+        e = (
+            0.5 * torch.dot(self.s, self.s)
+            - 0.5 * torch.dot(rho_s, self.W @ rho_s)
+            - torch.dot(self.biases, self.s)
         )
+        return e.item()
 
     # ------------------------------------------------------------------
     # Initialisation helpers
@@ -100,58 +109,76 @@ class VectorizedEnergeticEngine:
         weight_scale: float = 0.5,
     ):
         """Wire up a 3-layer topology with symmetric weights."""
+        input_ids = torch.tensor(input_ids, dtype=torch.long, device=self.device)
+        hidden_ids = torch.tensor(hidden_ids, dtype=torch.long, device=self.device)
+        output_ids = torch.tensor(output_ids, dtype=torch.long, device=self.device)
+
         # Input -> Hidden
         n_in, n_hid = len(input_ids), len(hidden_ids)
-        w_ih = np.random.uniform(-weight_scale, weight_scale, size=(n_in, n_hid))
-        self.W[np.ix_(input_ids, hidden_ids)] = w_ih
-        self.W[np.ix_(hidden_ids, input_ids)] = w_ih.T
+        if n_in > 0 and n_hid > 0:
+            w_ih = torch.empty((n_in, n_hid), device=self.device).uniform_(-weight_scale, weight_scale)
+            # Use meshgrid or index advanced assignment
+            idx_in, idx_hid = torch.meshgrid(input_ids, hidden_ids, indexing='ij')
+            idx_hid_t, idx_in_t = torch.meshgrid(hidden_ids, input_ids, indexing='ij')
+            self.W[idx_in, idx_hid] = w_ih
+            self.W[idx_hid_t, idx_in_t] = w_ih.T
 
         # Hidden -> Output
         n_out = len(output_ids)
-        w_ho = np.random.uniform(-weight_scale, weight_scale, size=(n_hid, n_out))
-        self.W[np.ix_(hidden_ids, output_ids)] = w_ho
-        self.W[np.ix_(output_ids, hidden_ids)] = w_ho.T
+        if n_hid > 0 and n_out > 0:
+            w_ho = torch.empty((n_hid, n_out), device=self.device).uniform_(-weight_scale, weight_scale)
+            idx_hid, idx_out = torch.meshgrid(hidden_ids, output_ids, indexing='ij')
+            idx_out_t, idx_hid_t = torch.meshgrid(output_ids, hidden_ids, indexing='ij')
+            self.W[idx_hid, idx_out] = w_ho
+            self.W[idx_out_t, idx_hid_t] = w_ho.T
 
         # Hidden -> Hidden (sparse)
-        mask = np.random.rand(n_hid, n_hid) < 0.3
-        mask = np.triu(mask, k=1)
-        w_hh = np.random.uniform(-weight_scale * 0.5, weight_scale * 0.5, size=(n_hid, n_hid))
-        w_hh_sym = (w_hh * mask) + (w_hh * mask).T
-        self.W[np.ix_(hidden_ids, hidden_ids)] = w_hh_sym
+        if n_hid > 0:
+            mask = torch.rand((n_hid, n_hid), device=self.device) < 0.3
+            mask = torch.triu(mask, diagonal=1)
+            w_hh = torch.empty((n_hid, n_hid), device=self.device).uniform_(-weight_scale * 0.5, weight_scale * 0.5)
+            w_hh_sym = (w_hh * mask) + (w_hh * mask).T
+            idx_hid1, idx_hid2 = torch.meshgrid(hidden_ids, hidden_ids, indexing='ij')
+            self.W[idx_hid1, idx_hid2] = w_hh_sym
 
-        np.fill_diagonal(self.W, 0.0)
+        self.W.fill_diagonal_(0.0)
 
     def soft_reset(self):
         """Reset dynamic state but keep W and biases intact."""
-        self.s[:] = np.random.uniform(-0.1, 0.1, size=self.N)
-        self.velocities[:] = 0.0
-        self.internal_energy[:] = 0.5
+        self.s.uniform_(-0.1, 0.1)
+        self.velocities.fill_(0.0)
+        self.internal_energy.fill_(0.5)
         self.time = 0.0
 
     def save_state(self) -> dict:
         """Snapshot for Eq. Prop. phase transitions."""
         return {
-            's': self.s.copy(),
-            'velocities': self.velocities.copy(),
-            'internal_energy': self.internal_energy.copy(),
+            's': self.s.clone(),
+            'velocities': self.velocities.clone(),
+            'internal_energy': self.internal_energy.clone(),
             'time': self.time,
         }
 
     def restore_state(self, snapshot: dict):
         """Restore a previously saved state."""
-        self.s[:] = snapshot['s']
-        self.velocities[:] = snapshot['velocities']
-        self.internal_energy[:] = snapshot['internal_energy']
+        self.s.copy_(snapshot['s'])
+        self.velocities.copy_(snapshot['velocities'])
+        self.internal_energy.copy_(snapshot['internal_energy'])
         self.time = snapshot['time']
 
     # ------------------------------------------------------------------
     # Clamping
     # ------------------------------------------------------------------
-    def clamp_nodes(self, node_ids: np.ndarray, values: np.ndarray):
+    def clamp_nodes(self, node_ids: np.ndarray | torch.Tensor, values: np.ndarray | torch.Tensor):
         """Hard-clamp nodes to given pre-activation values."""
         # tanh(s) = v  =>  s = atanh(v)   (for |v| < 1)
-        vals = np.clip(values, -0.99, 0.99)
-        self.s[node_ids] = np.arctanh(vals)
+        if not isinstance(node_ids, torch.Tensor):
+            node_ids = torch.tensor(node_ids, dtype=torch.long, device=self.device)
+        if not isinstance(values, torch.Tensor):
+            values = torch.tensor(values, dtype=self.s.dtype, device=self.device)
+
+        vals = torch.clamp(values, -0.99, 0.99)
+        self.s[node_ids] = torch.atanh(vals)
 
     # ------------------------------------------------------------------
     # Settling dynamics
@@ -159,9 +186,9 @@ class VectorizedEnergeticEngine:
     def step(
         self,
         epsilon: float = 0.5,
-        clamp_ids: np.ndarray | None = None,
-        nudge_ids: np.ndarray | None = None,
-        nudge_targets: np.ndarray | None = None,
+        clamp_ids: np.ndarray | torch.Tensor | None = None,
+        nudge_ids: np.ndarray | torch.Tensor | None = None,
+        nudge_targets: np.ndarray | torch.Tensor | None = None,
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
         inject_thermal_noise: bool = False,
@@ -182,8 +209,12 @@ class VectorizedEnergeticEngine:
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
+            if not isinstance(nudge_ids, torch.Tensor):
+                nudge_ids = torch.tensor(nudge_ids, dtype=torch.long, device=self.device)
+            if not isinstance(nudge_targets, torch.Tensor):
+                nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
             nudge_err = nudge_targets - rho_s[nudge_ids]
-            nudge_force = np.zeros(self.N)
+            nudge_force = torch.zeros(self.N, device=self.device)
             nudge_force[nudge_ids] = nudge_beta * nudge_err
             neg_dE += nudge_force
 
@@ -192,7 +223,7 @@ class VectorizedEnergeticEngine:
 
         # Inject thermal noise scaled by internal energy
         if inject_thermal_noise:
-            noise = np.random.normal(0, 1, self.N) * self.internal_energy
+            noise = torch.randn(self.N, device=self.device) * self.internal_energy
             self.velocities += noise
 
         self.s += epsilon * self.velocities
@@ -209,23 +240,23 @@ class VectorizedEnergeticEngine:
         signals = net_input
         errors = signals - self.s
         # Bound errors to avoid overflow
-        errors = np.clip(errors, -10.0, 10.0)
+        errors = torch.clamp(errors, -10.0, 10.0)
         self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
-        self.internal_energy = np.clip(self.internal_energy, 0.0, 10.0) # bound internal energy
+        self.internal_energy = torch.clamp(self.internal_energy, 0.0, 10.0) # bound internal energy
 
         self.time += self.dt
 
     def settle(
         self,
         steps: int | None = None,
-        clamp_ids: np.ndarray | None = None,
-        clamp_values: np.ndarray | None = None,
-        nudge_ids: np.ndarray | None = None,
-        nudge_targets: np.ndarray | None = None,
+        clamp_ids: np.ndarray | torch.Tensor | None = None,
+        clamp_values: np.ndarray | torch.Tensor | None = None,
+        nudge_ids: np.ndarray | torch.Tensor | None = None,
+        nudge_targets: np.ndarray | torch.Tensor | None = None,
         nudge_beta: float = 0.0,
         epsilon: float = 0.1,
         momentum: float = 0.5,
-    ) -> np.ndarray:
+    ) -> torch.Tensor:
         """Run the network for *steps* iterations until equilibrium.
 
         Topology (W) is NOT evolved during settling.
@@ -261,53 +292,55 @@ class VectorizedEnergeticEngine:
         rho_s = _rho(self.s)
 
         # Thermodynamic overlay: calculate pairwise energy sum
-        E_sum = self.internal_energy[:, None] + self.internal_energy[None, :]
-        E_sum = np.clip(E_sum, 0.0, 20.0)
+        E_sum = self.internal_energy.unsqueeze(1) + self.internal_energy.unsqueeze(0)
+        E_sum = torch.clamp(E_sum, 0.0, 20.0)
 
         # Correlation-based growth on existing connections
-        corr = np.outer(rho_s, rho_s)
-        growth = config.CONNECTION_GROWTH * np.maximum(0, corr)
+        corr = torch.outer(rho_s, rho_s)
+        growth = config.CONNECTION_GROWTH * torch.clamp(corr, min=0.0)
 
         # Thermodynamic Pruning: decay scales with local thermal energy at the edge
-        decay = config.CONNECTION_DECAY * np.abs(self.W) * (1.0 + E_sum)
+        decay = config.CONNECTION_DECAY * torch.abs(self.W) * (1.0 + E_sum)
 
         self.W += (growth - decay) * self.dt
-        self.W[np.abs(self.W) < 0.005] = 0.0
-        np.clip(self.W, -2.0, 2.0, out=self.W)
+        self.W[torch.abs(self.W) < 0.005] = 0.0
+        self.W = torch.clamp(self.W, -2.0, 2.0)
 
         # Symmetrize
         self.W = 0.5 * (self.W + self.W.T)
-        np.fill_diagonal(self.W, 0.0)
+        self.W.fill_diagonal_(0.0)
 
         # Wormhole formation
-        state_diff = np.abs(rho_s[:, None] - rho_s[None, :])
+        state_diff = torch.abs(rho_s.unsqueeze(1) - rho_s.unsqueeze(0))
         similarity = 1.0 - state_diff / 2.0  # 0 to 1
 
         # Thermodynamic Resonance: exponential penalty for high energy nodes
-        thermo_penalty = np.exp(-E_sum)
+        thermo_penalty = torch.exp(-E_sum)
         prob = similarity * config.WORMHOLE_PROB * thermo_penalty
 
-        tunnels = np.random.rand(self.N, self.N) < prob
+        tunnels = torch.rand((self.N, self.N), device=self.device) < prob
         tunnels &= (self.W == 0.0)
-        np.fill_diagonal(tunnels, False)
+        tunnels.fill_diagonal_(False)
         tunnels = tunnels | tunnels.T
 
-        if np.any(tunnels):
-            self.W[tunnels] = np.random.uniform(-0.1, 0.1, size=int(tunnels.sum()))
+        if torch.any(tunnels):
+            num_tunnels = tunnels.sum().item()
+            new_weights = torch.empty(num_tunnels, device=self.device).uniform_(-0.1, 0.1)
+            self.W[tunnels] = new_weights
             # Re-symmetrize
             self.W = 0.5 * (self.W + self.W.T)
 
         # Final safety bounds on weights
-        np.clip(self.W, -2.0, 2.0, out=self.W)
+        self.W = torch.clamp(self.W, -2.0, 2.0)
 
     # ------------------------------------------------------------------
     # Diagnostics
     # ------------------------------------------------------------------
     def total_energy(self) -> float:
-        return float(self.internal_energy.sum())
+        return self.internal_energy.sum().item()
 
     def total_entropy(self) -> float:
-        return float(np.sum(np.abs(self.velocities)))
+        return torch.abs(self.velocities).sum().item()
 
     def edge_count(self) -> int:
-        return int(np.count_nonzero(self.W))
+        return torch.count_nonzero(self.W).item()

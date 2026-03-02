@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-client
+  labels:
+    app: thermodynamic-engine
+    tier: edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: thermodynamic-engine
+      tier: edge
+  template:
+    metadata:
+      labels:
+        app: thermodynamic-engine
+        tier: edge
+    spec:
+      containers:
+      - name: inference-client
+        image: gcr.io/your-project/inference-client:latest
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: SERVER_URL
+          value: "http://train-server-service.default.svc.cluster.local"
+        resources:
+          limits:
+            memory: "8Gi"
+            cpu: "4"
+          requests:
+            memory: "4Gi"
+            cpu: "2"

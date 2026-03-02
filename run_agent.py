@@ -1,6 +1,7 @@
 import numpy as np
+import torch
 import logging
-from sklearn.datasets import make_moons
+from sentence_transformers import SentenceTransformer
 from core.engine import VectorizedEnergeticEngine
 from core.agent import ActiveInferenceEnvironment
 from core.viz import plot_network_topology
@@ -9,19 +10,21 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 def main():
-    logger.info("Initializing Agentic Thermodynamic Physics Engine...")
+    logger.info("Initializing Agentic Thermodynamic Physics Engine (PyTorch + LLM Embeddings)...")
 
-    # Initialize VectorizedEnergeticEngine: 2 Input Nodes, 50 Hidden Nodes, 0 Output Nodes
-    # The total number of nodes is 52. Nodes 0, 1 will be inputs.
-    n_input = 2
-    n_hidden = 50
+    # The SentenceTransformer outputs 384-dimensional embeddings
+    n_input = 384
+    n_hidden = 1000
     total_nodes = n_input + n_hidden
 
     engine = VectorizedEnergeticEngine(n_nodes=total_nodes)
 
+    logger.info(f"Engine instantiated. Detected device: {engine.device}")
+    logger.info(f"Topology configured with {n_input} input nodes and {n_hidden} hidden nodes.")
+
     # Setup initial symmetric random weights for the hidden pool and inputs to hidden pool
-    input_ids = np.array([0, 1])
-    hidden_ids = np.arange(2, total_nodes)
+    input_ids = np.arange(0, n_input)
+    hidden_ids = np.arange(n_input, total_nodes)
     output_ids = np.array([], dtype=int) # No predefined outputs
 
     engine.init_layered_topology(input_ids, hidden_ids, output_ids)
@@ -29,27 +32,60 @@ def main():
     # Wrap engine in ActiveInferenceEnvironment
     env = ActiveInferenceEnvironment(engine)
 
-    # Generate continuous stream of noisy, structured data
-    logger.info("Generating streaming data (make_moons)...")
-    X, _ = make_moons(n_samples=5000, noise=0.1, random_state=42)
+    # Load embedding model
+    logger.info("Loading SentenceTransformer model 'all-MiniLM-L6-v2'...")
+    model = SentenceTransformer('all-MiniLM-L6-v2')
 
-    # Normalize data to fall within tanh ranges [-1, 1] ideally, or at least smaller magnitudes
-    # make_moons is roughly in [-1.5, 2.5] and [-1, 1.5]
-    # Multiply by higher scale to drive more activation / thermodynamics
-    X = (X - np.mean(X, axis=0)) / np.std(X, axis=0) * 1.5
+    # Mock chat messages with distinct themes
+    chat_messages = [
+        # Theme 1: Coffee/Morning routines
+        "I need a strong cup of coffee to start the day.",
+        "Brewing some espresso in the morning is the best feeling.",
+        "A dark roast really wakes me up.",
+        "My morning routine revolves around grinding fresh coffee beans.",
+        "Nothing beats a hot latte on a cold morning.",
 
+        # Theme 2: Quantum physics
+        "Quantum entanglement implies action at a distance.",
+        "Schrödinger's cat is a thought experiment about superposition.",
+        "Heisenberg's uncertainty principle limits measurement precision.",
+        "Wave-function collapse occurs upon observation.",
+        "Quantum tunneling allows particles to pass through barriers.",
+
+        # Theme 3: Debugging code
+        "I've been staring at this segmentation fault for hours.",
+        "A simple print statement usually helps me find the logic error.",
+        "My python script keeps throwing a null pointer exception.",
+        "Time to write some unit tests to catch these edge cases.",
+        "Stack traces are essential for tracking down software bugs."
+    ]
 
     # Agentic Loop
     logger.info("Starting Agentic Loop...")
 
-    max_iterations = 5000
+    max_iterations = len(chat_messages) * 10  # Stream multiple times to allow topology to settle
     for i in range(max_iterations):
-        # Batch Size = 1. Process one environmental stimulus at a time.
-        data_point = X[i]
+        # Pick a chat message (looping over the list)
+        msg_idx = i % len(chat_messages)
+        message = chat_messages[msg_idx]
 
-        logger.info(f"Iteration {i+1}/{max_iterations}: Injecting data point {data_point}")
+        # We don't want to over-saturate log
+        if i % len(chat_messages) == 0:
+            logger.info(f"--- Epoch {i // len(chat_messages) + 1} ---")
 
-        # Inject the single data point into the input nodes
+        logger.info(f"Injecting message: '{message}'")
+
+        # Get embedding
+        embedding = model.encode(message)
+        # Convert embedding to tensor on correct device
+        data_point = torch.tensor(embedding, dtype=torch.float32, device=engine.device)
+
+        # Optional: Normalize embedding to better map to tanh [-1, 1] range?
+        # all-MiniLM-L6-v2 outputs are already L2 normalized (unit length vectors).
+        # We'll just multiply by a small scalar if needed to drive activation
+        # (unit vector max element is at most 1, usually smaller, so it fits nicely in [-1, 1])
+
+        # Inject the embedding vector into the input nodes
         env.inject_data(input_ids, data_point)
 
         # Let the engine settle to thermodynamic equilibrium

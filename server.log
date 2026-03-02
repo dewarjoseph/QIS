@@ -1,0 +1,7 @@
+INFO:     Started server process [9709]
+INFO:     Waiting for application startup.
+INFO:train_server:Initializing GPU Engine...
+INFO:train_server:Engine instantiated on cpu
+INFO:train_server:Background processing loop started.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)

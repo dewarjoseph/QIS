@@ -1,15 +1,21 @@
 import numpy as np
+import torch
 import networkx as nx
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-def plot_network_topology(W: np.ndarray, internal_energy: np.ndarray, committees: list[list[int]], filename: str = "symbiogenesis_topology.png"):
+def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], filename: str = "symbiogenesis_topology.png"):
     """
     Visualizes the physical matrix (W) using networkx and matplotlib.
     Nodes are colored based on internal_energy (Blue = Cold/Stable, Red = Hot/High-Error).
     Edges are drawn as thin, solid lines for standard edges and thick, dashed lines for strong λ-connections.
     Committees are highlighted with a bounding box.
     """
+    if isinstance(W, torch.Tensor):
+        W = W.cpu().numpy()
+    if isinstance(internal_energy, torch.Tensor):
+        internal_energy = internal_energy.cpu().numpy()
+
     n_nodes = W.shape[0]
     G = nx.Graph()
 

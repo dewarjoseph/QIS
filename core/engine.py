@@ -75,6 +75,16 @@ class VectorizedEnergeticEngine:
         # --- bookkeeping ---
         self.time = 0.0
 
+    def resize_batch(self, new_batch_size: int):
+        """Dynamically resizes internal batch states to match given dimensions."""
+        if self.batch_size == new_batch_size:
+            return
+
+        self.batch_size = new_batch_size
+        self.s = torch.empty((self.batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((self.batch_size, self.N), device=self.device)
+        self.internal_energy = torch.full((self.batch_size, self.N), 0.5, device=self.device)
+
     # ------------------------------------------------------------------
     # Observables
     # ------------------------------------------------------------------
@@ -178,6 +188,13 @@ class VectorizedEnergeticEngine:
         if not isinstance(values, torch.Tensor):
             values = torch.tensor(values, dtype=self.s.dtype, device=self.device)
 
+        # Dynamically resize batch if needed during inference/training
+        if values.dim() == 2:
+            self.resize_batch(values.shape[0])
+        elif values.dim() == 1 and self.batch_size > 1 and values.shape[0] != self.batch_size:
+            # Broadcast 1D values to current batch size
+            values = values.unsqueeze(0).expand(self.batch_size, -1)
+
         vals = torch.clamp(values, -0.99, 0.99)
         # Support clamping across the batch or specific samples
         if vals.dim() == 1 and vals.shape[0] == len(node_ids):
@@ -199,6 +216,7 @@ class VectorizedEnergeticEngine:
         nudge_beta: float = 0.0,
         momentum: float = 0.0,
         inject_thermal_noise: bool = False,
+        W_abs_sum: torch.Tensor | None = None,
     ):
         """One settling step: s += epsilon * (-dE/ds) + momentum * v.
 
@@ -212,7 +230,7 @@ class VectorizedEnergeticEngine:
         net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
         # Negative energy gradient
-        neg_dE = -self.s + rho_p * net_input + self.biases
+        neg_dE = -self.s + rho_p * net_input + self.biases.unsqueeze(0)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -304,6 +322,10 @@ class VectorizedEnergeticEngine:
         if clamp_ids is not None and clamp_values is not None:
             self.clamp_nodes(clamp_ids, clamp_values)
 
+        # Precompute absolute weight sums to avoid recalculating in step()
+        # as W is guaranteed NOT to evolve during settling.
+        W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
+
         for _ in range(steps):
             self.step(
                 epsilon=epsilon,
@@ -312,6 +334,7 @@ class VectorizedEnergeticEngine:
                 nudge_targets=nudge_targets,
                 nudge_beta=nudge_beta,
                 momentum=momentum,
+                W_abs_sum=W_abs_sum,
             )
             # Re-clamp each step
             if clamp_ids is not None and clamp_values is not None:
@@ -354,7 +377,7 @@ class VectorizedEnergeticEngine:
         # Landauer Erasure Tax
         erasure_mask = (torch.abs(self.W) < 0.005) & (W_prev != 0.0)
         # Since W is symmetric, we can just sum along dim=1 to get erased edges per node
-        erased_counts = erasure_mask.sum(dim=1).float()
+        erased_counts = erasure_mask.sum(dim=1).float() # (N,)
 
         # W = k_B * T * ln(2) * (number of erased bits)
         # using local constant 0.01 for k_B * ln(2)
@@ -399,6 +422,20 @@ class VectorizedEnergeticEngine:
 
         # Final safety bounds on weights
         self.W = torch.clamp(self.W, -2.0, 2.0)
+
+    # ------------------------------------------------------------------
+    # Batch Management
+    # ------------------------------------------------------------------
+    def set_batch_size(self, new_batch_size: int):
+        """Resizes state tensors to accommodate a new batch size."""
+        if self.batch_size == new_batch_size:
+            return
+
+        self.batch_size = new_batch_size
+        self.s = torch.empty((new_batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((new_batch_size, self.N), device=self.device)
+        self.internal_energy = torch.full((new_batch_size, self.N), 0.5, device=self.device)
+        self.time = 0.0
 
     # ------------------------------------------------------------------
     # Diagnostics

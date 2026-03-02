@@ -57,6 +57,118 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     return committees
 
 
+def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
+    num_committees = len(valid_committees)
+    if num_committees == 0:
+        return []
+
+    active_clusters = {i: committee_details[i] for i in range(num_committees)}
+    dist_matrix = np.full((num_committees, num_committees), 1e9)
+
+    for i in range(num_committees):
+        for j in range(i + 1, num_committees):
+            c_i_indices = valid_committees[i]
+            c_j_indices = valid_committees[j]
+
+            idx_i, idx_j = np.meshgrid(c_i_indices, c_j_indices, indexing='ij')
+            w_between = w_matrix[idx_i, idx_j]
+            if isinstance(w_between, torch.Tensor):
+                w_between = w_between.cpu().numpy()
+
+            non_zero_weights = w_between[np.abs(w_between) > 0]
+
+            if len(non_zero_weights) > 0:
+                mean_strength = np.mean(np.abs(non_zero_weights))
+                if mean_strength > 0:
+                    dist = 1.0 / mean_strength
+                    dist_matrix[i, j] = dist
+                    dist_matrix[j, i] = dist
+
+    cluster_distances = dist_matrix.copy()
+    next_cluster_id = num_committees
+
+    while len(active_clusters) > 1:
+        active_ids = list(active_clusters.keys())
+        min_dist = 1e10
+        merge_pair = None
+
+        for i_idx in range(len(active_ids)):
+            for j_idx in range(i_idx + 1, len(active_ids)):
+                c1 = active_ids[i_idx]
+                c2 = active_ids[j_idx]
+                if cluster_distances[c1, c2] < min_dist:
+                    min_dist = cluster_distances[c1, c2]
+                    merge_pair = (c1, c2)
+
+        if merge_pair is None or min_dist >= 1e9:
+            break
+
+        c1, c2 = merge_pair
+        new_id = next_cluster_id
+        next_cluster_id += 1
+
+        c1_node = active_clusters[c1]
+        c2_node = active_clusters[c2]
+
+        c1_depth = c1_node.get('depth', 0)
+        c2_depth = c2_node.get('depth', 0)
+        new_depth = max(c1_depth, c2_depth) + 1
+
+        if new_depth == 1:
+            level_name = "Committee"
+        elif new_depth == 2:
+            level_name = "Grand-Committee"
+        else:
+            level_name = f"Order-{new_depth} p-adic Ball"
+
+        new_cluster = {
+            'id': new_id,
+            'name': f"{level_name}-{new_id - num_committees + 1}",
+            'is_leaf': False,
+            'depth': new_depth,
+            'children': [c1_node, c2_node],
+            'ultrametric_radius': min_dist
+        }
+
+        # Ultrametric distance update
+        new_distances = np.full(next_cluster_id, 1e9)
+        for cid in active_clusters:
+            if cid != c1 and cid != c2:
+                new_dist = max(cluster_distances[c1, cid], cluster_distances[c2, cid])
+                new_distances[cid] = new_dist
+
+        if next_cluster_id > cluster_distances.shape[0]:
+            new_matrix = np.full((next_cluster_id + 10, next_cluster_id + 10), 1e9)
+            new_matrix[:cluster_distances.shape[0], :cluster_distances.shape[1]] = cluster_distances
+            cluster_distances = new_matrix
+
+        for cid in active_clusters:
+            if cid != c1 and cid != c2:
+                cluster_distances[new_id, cid] = new_distances[cid]
+                cluster_distances[cid, new_id] = new_distances[cid]
+
+        del active_clusters[c1]
+        del active_clusters[c2]
+        active_clusters[new_id] = new_cluster
+
+    return list(active_clusters.values())
+
+def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
+    lines = []
+    connector = "└── " if is_last else "├── "
+
+    if node.get('is_leaf', False):
+        lines.append(f"{prefix}{connector}[Worker {node['name']}] Nodes: {list(node['nodes'])}")
+        sub_prefix = prefix + ("    " if is_last else "│   ")
+        lines.append(f"{sub_prefix}-> Semantic Mapping: {node['semantic_mapping']}")
+    else:
+        lines.append(f"{prefix}{connector}[{node['name']}] (Ultrametric Radius: {node['ultrametric_radius']:.4f})")
+        sub_prefix = prefix + ("    " if is_last else "│   ")
+        for i, child in enumerate(node['children']):
+            lines.extend(_format_ultrametric_tree(child, depth + 1, i == len(node['children']) - 1, sub_prefix))
+    return lines
+
+
 class ActiveInferenceEnvironment:
     def __init__(self, engine: VectorizedEnergeticEngine):
         self.engine = engine
@@ -181,39 +293,19 @@ class ActiveInferenceEnvironment:
                 'nodes': stats['nodes'],
                 'variance': stats['variance'],
                 'energy': stats['energy_conserved'],
-                'semantic_mapping': semantic_mapping
+                'semantic_mapping': semantic_mapping,
+                'is_leaf': True,
+                'depth': 0
             })
 
-        syntax_rules = []
-        rule_idx = 1
-        num_committees = len(valid_committees)
-
-        for i in range(num_committees):
-            for j in range(i + 1, num_committees):
-                c_i_indices = torch.tensor(valid_committees[i], dtype=torch.long, device=self.engine.device)
-                c_j_indices = torch.tensor(valid_committees[j], dtype=torch.long, device=self.engine.device)
-                idx_i, idx_j = torch.meshgrid(c_i_indices, c_j_indices, indexing='ij')
-                w_between = self.engine.W[idx_i, idx_j]
-                non_zero_weights = w_between[torch.abs(w_between) > 0]
-
-                if len(non_zero_weights) > 0:
-                    mean_strength = torch.mean(non_zero_weights).item()
-                    if np.abs(mean_strength) > 0.2:
-                        name_i = committee_details[i]['name']
-                        name_j = committee_details[j]['name']
-                        syntax_rules.append(f"  Rule {rule_idx}: [Committee {name_i}] <== mutually predicts ==> [Committee {name_j}] (Strength: {mean_strength:.2f})")
-                        rule_idx += 1
-
         log_output = ["\n=== SYMBIOGENESIS EVENT: NEW NON-TRIVIAL GROUND TRUTH ==="]
-        for c in committee_details:
-            log_output.append(f"[Committee {c['name']}] Constituent Nodes: {{{len(c['nodes'])} nodes}}")
-            log_output.append(f"  -> Semantic Mapping: {c['semantic_mapping']}\n")
 
-        if syntax_rules:
-            log_output.append("SYNTAX (Emergent λ-Connections):")
-            log_output.extend(syntax_rules)
-        else:
-            log_output.append("SYNTAX: No strong relations between committees.")
+        # Build pure non-Archimedean hierarchy bypassing Euclidean crowding
+        forest = _build_ultrametric_tree(valid_committees, committee_details, self.engine.W)
+
+        for root in forest:
+            tree_lines = _format_ultrametric_tree(root, depth=0, is_last=True, prefix="")
+            log_output.extend(tree_lines)
 
         log_output.append("=========================================================\n")
         

@@ -71,6 +71,10 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
     if fisher_metric is not None and not isinstance(fisher_metric, torch.Tensor):
         fisher_metric = torch.tensor(fisher_metric, dtype=torch.float32)
 
+    # Average internal energy over batch if it has a batch dimension
+    if internal_energy.ndim == 2:
+        internal_energy = np.mean(internal_energy, axis=0)
+
     n_nodes = W.shape[0]
 
     # Compute layout on the same device as W (or fallback to CPU for small graphs)

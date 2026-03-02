@@ -12,10 +12,19 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     Identifies connected components (Committees) of nodes 
     connected by strong lambda-edges.
     """
+    if not isinstance(internal_energy, torch.Tensor):
+        internal_energy = torch.tensor(internal_energy)
+    if not isinstance(W, torch.Tensor):
+        W = torch.tensor(W)
+
     is_cold = internal_energy < cold_threshold
     cold_indices = torch.nonzero(is_cold, as_tuple=True)[0].cpu().numpy()
 
     strong_edges = torch.abs(W) > edge_threshold
+
+    # Move to CPU once to avoid expensive tensor conversions in the traversal loop
+    is_cold_np = is_cold.cpu().numpy()
+    strong_edges_np = strong_edges.cpu().numpy()
 
     visited = set()
     committees = []
@@ -33,10 +42,10 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
             current = queue.pop(0)
             committee.append(current)
 
-            neighbors = torch.nonzero(strong_edges[current], as_tuple=True)[0].cpu().numpy()
+            neighbors = np.nonzero(strong_edges_np[current])[0]
             for neighbor in neighbors:
                 neighbor = int(neighbor)
-                if is_cold[neighbor].item() and neighbor not in visited:
+                if is_cold_np[neighbor] and neighbor not in visited:
                     visited.add(neighbor)
                     queue.append(neighbor)
 

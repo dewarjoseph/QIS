@@ -107,6 +107,7 @@ def main():
                 W=env.engine.W,
                 internal_energy=env.engine.internal_energy,
                 committees=committees_list,
+                fisher_metric=getattr(env.engine, 'fisher_metric', None),
                 filename="symbiogenesis_topology.png"
             )
 

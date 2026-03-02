@@ -242,6 +242,19 @@ class VectorizedEnergeticEngine:
         # Bound errors to avoid overflow
         errors = torch.clamp(errors, -10.0, 10.0)
         self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
+
+        # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
+        metabolic_tax = 0.001 * torch.sum(torch.abs(self.W), dim=1)
+        self.internal_energy += metabolic_tax
+
+        # Holographic Boundary Conditions: Treat clamped nodes as a heat bath
+        if clamp_ids is not None and len(clamp_ids) > 0:
+            if not isinstance(clamp_ids, torch.Tensor):
+                clamp_ids_tensor = torch.tensor(clamp_ids, dtype=torch.long, device=self.device)
+            else:
+                clamp_ids_tensor = clamp_ids
+            self.internal_energy[clamp_ids_tensor] = 1.0  # Constant temperature bath
+
         self.internal_energy = torch.clamp(self.internal_energy, 0.0, 10.0) # bound internal energy
 
         self.time += self.dt
@@ -303,7 +316,15 @@ class VectorizedEnergeticEngine:
         decay = config.CONNECTION_DECAY * torch.abs(self.W) * (1.0 + E_sum)
 
         W_prev = self.W.clone()
-        self.W += (growth - decay) * self.dt
+
+        # Manifold-Aware Learning Rate: scale plasticity inversely by Fisher Information
+        if hasattr(self, 'fisher_metric'):
+            fisher_product = self.fisher_metric.unsqueeze(1) * self.fisher_metric.unsqueeze(0)
+            plasticity_scale = 1.0 / (1.0 + fisher_product)
+        else:
+            plasticity_scale = 1.0
+
+        self.W += (growth - decay) * self.dt * plasticity_scale
 
         # Landauer Erasure Tax
         erasure_mask = (torch.abs(self.W) < 0.005) & (W_prev != 0.0)

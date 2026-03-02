@@ -214,9 +214,7 @@ class VectorizedEnergeticEngine:
             if not isinstance(nudge_targets, torch.Tensor):
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
             nudge_err = nudge_targets - rho_s[nudge_ids]
-            nudge_force = torch.zeros(self.N, device=self.device)
-            nudge_force[nudge_ids] = nudge_beta * nudge_err
-            neg_dE += nudge_force
+            neg_dE[nudge_ids] += nudge_beta * nudge_err
 
         # Momentum-based update
         self.velocities = momentum * self.velocities + neg_dE
@@ -244,8 +242,7 @@ class VectorizedEnergeticEngine:
         self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
-        metabolic_tax = 0.001 * torch.sum(torch.abs(self.W), dim=1)
-        self.internal_energy += metabolic_tax
+        self.internal_energy.add_(torch.sum(torch.abs(self.W), dim=1), alpha=0.001)
 
         # Holographic Boundary Conditions: Treat clamped nodes as a heat bath
         if clamp_ids is not None and len(clamp_ids) > 0:

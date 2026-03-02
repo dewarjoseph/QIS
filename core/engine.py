@@ -214,9 +214,7 @@ class VectorizedEnergeticEngine:
             if not isinstance(nudge_targets, torch.Tensor):
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
             nudge_err = nudge_targets - rho_s[nudge_ids]
-            nudge_force = torch.zeros(self.N, device=self.device)
-            nudge_force[nudge_ids] = nudge_beta * nudge_err
-            neg_dE += nudge_force
+            neg_dE[nudge_ids] += nudge_beta * nudge_err
 
         # Momentum-based update
         self.velocities = momentum * self.velocities + neg_dE

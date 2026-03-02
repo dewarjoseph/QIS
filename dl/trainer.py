@@ -16,8 +16,9 @@ guaranteed convergence and provably correct gradient computation.
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 
-from QIS.core.engine import VectorizedEnergeticEngine, _rho
-from QIS import config
+from core.engine import VectorizedEnergeticEngine, _rho
+import config
+import torch
 
 
 class EnergeticClassifier(BaseEstimator, ClassifierMixin):
@@ -173,13 +174,13 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
                     # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
                     # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
-                    outer_clamped = np.outer(s_clamped, s_clamped)
-                    outer_free = np.outer(s_free, s_free)
+                    outer_clamped = torch.outer(s_clamped[0], s_clamped[0])
+                    outer_free = torch.outer(s_free[0], s_free[0])
                     dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
-                    dW_accum += dW
+                    dW_accum += dW.cpu().numpy()
 
                     # track loss
-                    out_free = s_free[self.output_ids]
+                    out_free = s_free[0, self.output_ids].cpu().numpy()
                     epoch_loss += float(np.sum((target_vals - out_free) ** 2))
 
                 # apply averaged weight update
@@ -229,45 +230,50 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
         # Fewer steps for inference
         infer_steps = max(20, self.settle_steps // 2)
 
-        # Pre-compute constant indices and weights to avoid redundant allocations in the loop
+        # Adjust engine for batched inference
+        n_samples = len(X_scaled)
+        self.engine.set_batch_size(n_samples)
+        self.engine.soft_reset()
+
+        # Pre-compute constant indices
         if freeze_outputs:
             c_ids = np.concatenate([self.input_ids, self.output_ids])
-            # Pre-allocate buffer for clamped values (inputs + zero-clamped outputs)
-            c_vals_buffer = np.zeros(len(c_ids))
+            # Create a batched buffer for clamped values (inputs + zero-clamped outputs)
+            c_vals = np.zeros((n_samples, len(c_ids)))
+            c_vals[:, :len(self.input_ids)] = X_scaled
         else:
             c_ids = self.input_ids
+            c_vals = X_scaled
 
         non_output_ids = np.concatenate([self.input_ids, self.hidden_ids])
         # Weight embeddings are constant during the entire prediction call
-        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids]
+        # engine.W is a torch tensor, we convert it to numpy for computation or use torch
+        weight_embeddings = self.engine.W[non_output_ids][:, self.output_ids].cpu().numpy()
 
-        for i, x_sample in enumerate(X_scaled):
-            self.engine.soft_reset()
+        # Batched settle
+        states = self.engine.settle(
+            steps=infer_steps,
+            clamp_ids=c_ids,
+            clamp_values=c_vals,
+            epsilon=self.epsilon,
+            momentum=self.momentum,
+        )
+        # Convert to numpy for post-processing
+        states_np = states.cpu().numpy()
 
-            if freeze_outputs:
-                # Copy x_sample into the pre-allocated buffer; remaining values are already zero
-                c_vals_buffer[:len(x_sample)] = x_sample
-                c_vals = c_vals_buffer
-            else:
-                c_vals = x_sample
+        # Extract answers via inner product in Hilbert space of output weight embeddings
+        # states_np has shape (batch_size, N)
+        state_embeddings = states_np[:, non_output_ids]
 
-            states = self.engine.settle(
-                steps=infer_steps,
-                clamp_ids=c_ids,
-                clamp_values=c_vals,
-                epsilon=self.epsilon,
-                momentum=self.momentum,
-            )
+        # Compute inner products: (batch_size, len(non_output_ids)) @ (len(non_output_ids), len(output_ids))
+        out_vals = np.dot(state_embeddings, weight_embeddings)
 
-            # Extract answers via inner product in Hilbert space of output weight embeddings
-            state_embeddings = states[non_output_ids]
+        if out_vals.shape[1] == 1:
+            predictions = (out_vals[:, 0] > 0).astype(int)
+        else:
+            predictions = np.argmax(out_vals, axis=1)
 
-            # Compute inner products using pre-hoisted weight embeddings
-            out_vals = np.dot(state_embeddings, weight_embeddings)
-
-            if len(out_vals) == 1:
-                predictions[i] = 1 if out_vals[0] > 0 else 0
-            else:
-                predictions[i] = int(np.argmax(out_vals))
+        # Restore engine to batch_size 1 to avoid unexpected state
+        self.engine.set_batch_size(1)
 
         return predictions

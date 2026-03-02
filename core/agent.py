@@ -10,48 +10,50 @@ logger = logging.getLogger(__name__)
 def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_threshold=0.5, edge_threshold=0.4):
     """
     Identifies connected components (Committees) of nodes 
-    connected by strong lambda-edges.
+    connected by strong lambda-edges using GPU-resident Batched Label Propagation.
     """
-    if not isinstance(internal_energy, torch.Tensor):
-        internal_energy = torch.tensor(internal_energy)
-    if not isinstance(W, torch.Tensor):
-        W = torch.tensor(W)
+    N = W.shape[0]
 
-    is_cold = internal_energy < cold_threshold
-    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0].cpu().numpy()
+    # 1. Masking Non-Cold Nodes
+    # Using internal_energy[0] assuming batch_size=1 during active inference
+    energy_1d = internal_energy[0] if internal_energy.dim() == 2 else internal_energy
+    is_cold = (energy_1d < cold_threshold).float()
 
-    strong_edges = torch.abs(W) > edge_threshold
+    # 2. Adjacency Construction
+    # Ensure symmetry and thresholding
+    adj = (torch.abs(W) > edge_threshold).float()
+    adj.fill_diagonal_(1.0)
 
-    # Move to CPU once to avoid expensive tensor conversions in the traversal loop
-    is_cold_np = is_cold.cpu().numpy()
-    strong_edges_np = strong_edges.cpu().numpy()
+    # Mask out "hot" nodes so they don't participate in committees
+    adj = adj * is_cold.unsqueeze(0) * is_cold.unsqueeze(1)
 
-    visited = set()
-    committees = []
+    # 3. Label Propagation
+    labels = torch.arange(N, device=W.device).float()
 
-    for start_node in cold_indices:
-        start_node = int(start_node)
-        if start_node in visited:
-            continue
+    # Run until convergence
+    while True:
+        # labels.unsqueeze(0) is (1, N)
+        # adj is (N, N)
+        # adj * labels.unsqueeze(0) broadcasts to (N, N)
+        new_labels = torch.max(adj * labels.unsqueeze(0), dim=1)[0]
 
-        committee = []
-        queue = [start_node]
-        visited.add(start_node)
+        if torch.equal(labels, new_labels):
+            break
+        labels = new_labels
 
-        while queue:
-            current = queue.pop(0)
-            committee.append(current)
+    # 4. Extract Committees
+    # Only keep nodes that are "cold"
+    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0]
 
-            neighbors = np.nonzero(strong_edges_np[current])[0]
-            for neighbor in neighbors:
-                neighbor = int(neighbor)
-                if is_cold_np[neighbor] and neighbor not in visited:
-                    visited.add(neighbor)
-                    queue.append(neighbor)
+    # Group nodes by their converged label
+    committees_dict = {}
+    for idx in cold_indices:
+        label = int(labels[idx].item())
+        if label not in committees_dict:
+            committees_dict[label] = []
+        committees_dict[label].append(int(idx.item()))
 
-        if len(committee) > 1:
-            committees.append(committee)
-
+    committees = [c for c in committees_dict.values() if len(c) > 1]
     return committees
 
 
@@ -76,7 +78,7 @@ class ActiveInferenceEnvironment:
         for _ in range(20):
             self.engine.step(inject_thermal_noise=True, epsilon=0.1)
             if self.input_ids is not None:
-                self.engine.velocities[self.input_ids] = 0.0
+                self.engine.velocities[:, self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
 
         # THE FREEZE
@@ -84,13 +86,14 @@ class ActiveInferenceEnvironment:
         for _ in range(80):
             self.engine.step(inject_thermal_noise=False, epsilon=0.1)
             if self.input_ids is not None:
-                self.engine.velocities[self.input_ids] = 0.0
+                self.engine.velocities[:, self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
             s_history.append(self.engine.s.clone())
 
         # Shape will be [N]
-        fisher_diagonal = torch.var(torch.stack(s_history), dim=0)
-        self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
+        # s_history contains elements of shape (batch_size, N)
+        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # will be (batch_size, N)
+        self.engine.fisher_metric = fisher_diagonal[0] if fisher_diagonal.dim() == 2 else fisher_diagonal  # Store for topology evolution (using batch_size 1)
 
         logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
 
@@ -117,7 +120,7 @@ class ActiveInferenceEnvironment:
 
         for c_nodes in committees:
             c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
-            pre_activation_states = self.engine.s[c_indices]
+            pre_activation_states = self.engine.s[0, c_indices] if self.engine.s.dim() == 2 else self.engine.s[c_indices]
             state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
@@ -128,9 +131,11 @@ class ActiveInferenceEnvironment:
 
             idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
             w_subgraph = self.engine.W[idx1, idx2]
-            rho_c = rho_s[c_indices]
+            rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
             structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()
-            internal_energy_sum = torch.sum(self.engine.internal_energy[c_indices]).item()
+
+            energy_1d = self.engine.internal_energy[0] if self.engine.internal_energy.dim() == 2 else self.engine.internal_energy
+            internal_energy_sum = torch.sum(energy_1d[c_indices]).item()
             total_energy_conserved = structural_energy + internal_energy_sum
 
             valid_committees.append(c_indices.cpu().numpy())

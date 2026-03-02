@@ -1,74 +1,62 @@
 import time
-import tracemalloc
 import torch
 import numpy as np
-
-# Mock config to avoid loading full config and its dependencies if not needed,
-# but it's simpler to just import config
-import config
-
 from core.engine import VectorizedEnergeticEngine
 
-def run_benchmark(n_nodes, iterations=100):
-    print(f"\n--- Benchmarking VectorizedEnergeticEngine with {n_nodes} nodes ---")
+def benchmark_batch_inference():
+    N = 1000  # Hidden nodes
+    input_size = 784
+    output_size = 10
+    total_nodes = input_size + N + output_size
+    batch_size = 128
+    steps = 20
 
-    # Initialize engine
-    engine = VectorizedEnergeticEngine(n_nodes)
+    print(f"Benchmarking VectorizedEnergeticEngine.settle with:")
+    print(f"  Nodes: {total_nodes}")
+    print(f"  Batch size: {batch_size}")
+    print(f"  Steps: {steps}")
 
-    # Setup mock data for step
-    # 10% of nodes clamped, 10% nudged
-    n_clamped = max(1, n_nodes // 10)
-    n_nudged = max(1, n_nodes // 10)
+    # Initialize Engine
+    engine = VectorizedEnergeticEngine(total_nodes)
 
-    clamp_ids = torch.arange(n_clamped, device=engine.device)
-    clamp_values = torch.randn(n_clamped, device=engine.device)
+    # Randomly initialize a dense topology for worst-case performance check
+    engine.W = torch.randn(total_nodes, total_nodes, device=engine.device) * 0.01
+    engine.W = 0.5 * (engine.W + engine.W.T)
+    engine.W.fill_diagonal_(0.0)
 
-    nudge_ids = torch.arange(n_clamped, n_clamped + n_nudged, device=engine.device)
-    nudge_targets = torch.randn(n_nudged, device=engine.device)
+    # Set batch size
+    engine.set_batch_size(batch_size)
 
-    # Populate weight matrix to ensure metabolic tax has work to do
-    engine.W = torch.randn((n_nodes, n_nodes), device=engine.device)
+    # Create dummy data
+    X_batch = torch.randn(batch_size, input_size, device=engine.device)
+    input_ids = torch.arange(input_size, dtype=torch.long, device=engine.device)
+
+    c_ids = input_ids
+    c_vals = X_batch
 
     # Warmup
-    for _ in range(10):
-        engine.step(
-            clamp_ids=clamp_ids,
-            nudge_ids=nudge_ids,
-            nudge_targets=nudge_targets,
-            nudge_beta=0.5
-        )
+    print("Warming up...")
+    engine.soft_reset()
+    engine.settle(steps=5, clamp_ids=c_ids, clamp_values=c_vals)
 
-    # Synchronize CUDA if available
-    if torch.cuda.is_available():
+    # Timing
+    print("Running benchmark...")
+    if engine.device.type == "cuda":
         torch.cuda.synchronize()
 
-    tracemalloc.start()
-    start_time = time.perf_counter()
+    start = time.time()
 
-    for _ in range(iterations):
-        engine.step(
-            clamp_ids=clamp_ids,
-            nudge_ids=nudge_ids,
-            nudge_targets=nudge_targets,
-            nudge_beta=0.5
-        )
+    engine.soft_reset()
+    engine.settle(steps=steps, clamp_ids=c_ids, clamp_values=c_vals)
 
-    if torch.cuda.is_available():
+    if engine.device.type == "cuda":
         torch.cuda.synchronize()
 
-    end_time = time.perf_counter()
+    end = time.time()
 
-    current, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
-    total_time = end_time - start_time
-    time_per_step = total_time / iterations
-
-    print(f"Total time for {iterations} iterations: {total_time:.4f} seconds")
-    print(f"Time per step: {time_per_step*1000:.4f} ms")
-    print(f"Memory allocations: Peak = {peak / 1024:.2f} KB")
+    duration = end - start
+    print(f"Total time for batch inference ({batch_size} samples): {duration:.4f}s")
+    print(f"Time per sample: {duration / batch_size * 1000:.4f} ms")
 
 if __name__ == "__main__":
-    node_sizes = [100, 500, 1000]
-    for size in node_sizes:
-        run_benchmark(size, iterations=100)
+    benchmark_batch_inference()

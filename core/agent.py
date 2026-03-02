@@ -72,9 +72,12 @@ class ActiveInferenceEnvironment:
         - 20 steps of thermal noise to disrupt old habits.
         - 80 steps of freezing to lock in the new abstraction.
         """
+        # Precompute absolute weight sums as W does not evolve during settling
+        W_abs_sum = torch.sum(torch.abs(self.engine.W), dim=1)
+
         # THE KICK
         for _ in range(20):
-            self.engine.step(inject_thermal_noise=True, epsilon=0.1)
+            self.engine.step(inject_thermal_noise=True, epsilon=0.1, W_abs_sum=W_abs_sum)
             if self.input_ids is not None:
                 self.engine.velocities[self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
@@ -82,7 +85,7 @@ class ActiveInferenceEnvironment:
         # THE FREEZE
         s_history = []
         for _ in range(80):
-            self.engine.step(inject_thermal_noise=False, epsilon=0.1)
+            self.engine.step(inject_thermal_noise=False, epsilon=0.1, W_abs_sum=W_abs_sum)
             if self.input_ids is not None:
                 self.engine.velocities[self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)

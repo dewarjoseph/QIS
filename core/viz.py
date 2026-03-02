@@ -16,6 +16,10 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
     if isinstance(internal_energy, torch.Tensor):
         internal_energy = internal_energy.cpu().numpy()
 
+    # Average internal energy over batch if it has a batch dimension
+    if internal_energy.ndim == 2:
+        internal_energy = np.mean(internal_energy, axis=0)
+
     n_nodes = W.shape[0]
     G = nx.Graph()
 

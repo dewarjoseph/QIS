@@ -1,0 +1,1 @@
+Time for 50 settle cycles (80 steps each) with N=500: 3.1124 seconds

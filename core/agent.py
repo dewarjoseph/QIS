@@ -84,6 +84,9 @@ class ActiveInferenceEnvironment:
         minimize surprise (entropy/free energy).
         """
         steps_taken = 0
+
+        # FIX: Kick the system out of absolute zero so it actually settles
+        self.engine.step(inject_thermal_noise=True)
         # Check equilibrium state
         while self.engine.total_entropy() > config.EQUILIBRIUM_THRESHOLD and steps_taken < max_steps:
             # Inject thermal noise to find better minima

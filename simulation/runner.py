@@ -95,8 +95,8 @@ class DiscreteEventSim:
         self.graph.evolve_topology(dt=0.5)
 
     def log_metrics(self):
-        total_e = sum([n.internal_energy for n in self.graph.nodes_map.values()])
-        total_s = sum([n.entropy for n in self.graph.nodes_map.values()])
+        total_e = sum(n.internal_energy for n in self.graph.nodes_map.values())
+        total_s = sum(n.entropy for n in self.graph.nodes_map.values())
         
         self.history['time'].append(self.current_time)
         self.history['energy'].append(total_e)

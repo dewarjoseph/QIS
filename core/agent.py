@@ -10,63 +10,162 @@ logger = logging.getLogger(__name__)
 def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_threshold=0.5, edge_threshold=0.4):
     """
     Identifies connected components (Committees) of nodes 
-    connected by strong lambda-edges using Iterative Label Propagation on the GPU.
+    connected by strong lambda-edges using GPU-resident Batched Label Propagation on the GPU.
     """
     N = W.shape[0]
-    device = W.device
 
-    # Average internal energy over batch if it has a batch dimension
-    if internal_energy.dim() == 2:
-        internal_energy = torch.mean(internal_energy, dim=0)
+    # 1. Masking Non-Cold Nodes
+    # Using internal_energy[0] assuming batch_size=1 during active inference
+    energy_1d = internal_energy[0] if internal_energy.dim() == 2 else internal_energy
+    is_cold = (energy_1d < cold_threshold).float()
 
-    # Initialize labels: each node is its own label
-    labels = torch.arange(N, device=device).float()
-
-    # Create symmetric adjacency mask based on strong edges
+    # 2. Adjacency Construction
+    # Ensure symmetry and thresholding
     adj = (torch.abs(W) > edge_threshold).float()
-    # Ensure self-connections are 1 so nodes keep their own label if they don't get a smaller one
     adj.fill_diagonal_(1.0)
 
-    # Mask out nodes that are too "hot" (internal energy >= cold_threshold)
-    is_hot = internal_energy >= cold_threshold
-    # Hot nodes cannot participate in committees. Remove their edges.
-    adj[is_hot, :] = 0.0
-    adj[:, is_hot] = 0.0
-    # Also reset diagonal for hot nodes
-    adj[is_hot, is_hot] = 0.0
+    # Mask out "hot" nodes so they don't participate in committees
+    adj = adj * is_cold.unsqueeze(0) * is_cold.unsqueeze(1)
 
-    # Iterative Label Propagation
-    # We propagate the maximum label index.
-    # Alternatively we could propagate minimum label. Both work.
-    prev_labels = labels.clone()
+    # 3. Label Propagation
+    labels = torch.arange(N, device=W.device).float()
+
+    # Run until convergence
     while True:
-        # For each node i, find max label among its neighbors j where adj[i, j] > 0
-        # To do this safely, we multiply adj by labels.unsqueeze(0).
-        # adj is (N, N). labels is (N).
-        # adj * labels.unsqueeze(0) is an (N, N) matrix where row i contains the labels of neighbors of i.
-        labels = torch.max(adj * labels.unsqueeze(0), dim=1)[0]
+        # labels.unsqueeze(0) is (1, N)
+        # adj is (N, N)
+        # adj * labels.unsqueeze(0) broadcasts to (N, N)
+        new_labels = torch.max(adj * labels.unsqueeze(0), dim=1)[0]
 
-        if torch.equal(labels, prev_labels):
+        if torch.equal(labels, new_labels):
             break
-        prev_labels = labels.clone()
+        labels = new_labels
 
-    committees = []
-    # Find unique labels
-    unique_labels = torch.unique(labels)
-    for label in unique_labels:
-        # 0.0 is propagated from hot nodes or isolated nodes without self-loops
-        if label.item() == 0.0 and is_hot[0].item():
-            # Need to be careful. Let's just gather nodes with this label
-            pass
+    # 4. Extract Committees
+    # Only keep nodes that are "cold"
+    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0]
 
-        mask = (labels == label) & (~is_hot)
-        c_nodes = torch.nonzero(mask, as_tuple=True)[0].cpu().numpy()
+    # Group nodes by their converged label
+    committees_dict = {}
+    for idx in cold_indices:
+        label = int(labels[idx].item())
+        if label not in committees_dict:
+            committees_dict[label] = []
+        committees_dict[label].append(int(idx.item()))
 
-        # A committee must have > 1 node
-        if len(c_nodes) > 1:
-            committees.append(c_nodes.tolist())
-
+    committees = [c for c in committees_dict.values() if len(c) > 1]
     return committees
+
+def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
+    num_committees = len(valid_committees)
+    if num_committees == 0:
+        return []
+
+    active_clusters = {i: committee_details[i] for i in range(num_committees)}
+    dist_matrix = np.full((num_committees, num_committees), 1e9)
+
+    for i in range(num_committees):
+        for j in range(i + 1, num_committees):
+            c_i_indices = valid_committees[i]
+            c_j_indices = valid_committees[j]
+
+            idx_i, idx_j = np.meshgrid(c_i_indices, c_j_indices, indexing='ij')
+            w_between = w_matrix[idx_i, idx_j]
+            if isinstance(w_between, torch.Tensor):
+                w_between = w_between.cpu().numpy()
+
+            non_zero_weights = w_between[np.abs(w_between) > 0]
+
+            if len(non_zero_weights) > 0:
+                mean_strength = np.mean(np.abs(non_zero_weights))
+                if mean_strength > 0:
+                    dist = 1.0 / mean_strength
+                    dist_matrix[i, j] = dist
+                    dist_matrix[j, i] = dist
+
+    cluster_distances = dist_matrix.copy()
+    next_cluster_id = num_committees
+
+    while len(active_clusters) > 1:
+        active_ids = list(active_clusters.keys())
+        min_dist = 1e10
+        merge_pair = None
+
+        for i_idx in range(len(active_ids)):
+            for j_idx in range(i_idx + 1, len(active_ids)):
+                c1 = active_ids[i_idx]
+                c2 = active_ids[j_idx]
+                if cluster_distances[c1, c2] < min_dist:
+                    min_dist = cluster_distances[c1, c2]
+                    merge_pair = (c1, c2)
+
+        if merge_pair is None or min_dist >= 1e9:
+            break
+
+        c1, c2 = merge_pair
+        new_id = next_cluster_id
+        next_cluster_id += 1
+
+        c1_node = active_clusters[c1]
+        c2_node = active_clusters[c2]
+
+        c1_depth = c1_node.get('depth', 0)
+        c2_depth = c2_node.get('depth', 0)
+        new_depth = max(c1_depth, c2_depth) + 1
+
+        if new_depth == 1:
+            level_name = "Committee"
+        elif new_depth == 2:
+            level_name = "Grand-Committee"
+        else:
+            level_name = f"Order-{new_depth} p-adic Ball"
+
+        new_cluster = {
+            'id': new_id,
+            'name': f"{level_name}-{new_id - num_committees + 1}",
+            'is_leaf': False,
+            'depth': new_depth,
+            'children': [c1_node, c2_node],
+            'ultrametric_radius': min_dist
+        }
+
+        # Ultrametric distance update
+        new_distances = np.full(next_cluster_id, 1e9)
+        for cid in active_clusters:
+            if cid != c1 and cid != c2:
+                new_dist = max(cluster_distances[c1, cid], cluster_distances[c2, cid])
+                new_distances[cid] = new_dist
+
+        if next_cluster_id > cluster_distances.shape[0]:
+            new_matrix = np.full((next_cluster_id + 10, next_cluster_id + 10), 1e9)
+            new_matrix[:cluster_distances.shape[0], :cluster_distances.shape[1]] = cluster_distances
+            cluster_distances = new_matrix
+
+        for cid in active_clusters:
+            if cid != c1 and cid != c2:
+                cluster_distances[new_id, cid] = new_distances[cid]
+                cluster_distances[cid, new_id] = new_distances[cid]
+
+        del active_clusters[c1]
+        del active_clusters[c2]
+        active_clusters[new_id] = new_cluster
+
+    return list(active_clusters.values())
+
+def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
+    lines = []
+    connector = "└── " if is_last else "├── "
+
+    if node.get('is_leaf', False):
+        lines.append(f"{prefix}{connector}[Worker {node['name']}] Nodes: {list(node['nodes'])}")
+        sub_prefix = prefix + ("    " if is_last else "│   ")
+        lines.append(f"{sub_prefix}-> Semantic Mapping: {node['semantic_mapping']}")
+    else:
+        lines.append(f"{prefix}{connector}[{node['name']}] (Ultrametric Radius: {node['ultrametric_radius']:.4f})")
+        sub_prefix = prefix + ("    " if is_last else "│   ")
+        for i, child in enumerate(node['children']):
+            lines.extend(_format_ultrametric_tree(child, depth + 1, i == len(node['children']) - 1, sub_prefix))
+    return lines
 
 
 class ActiveInferenceEnvironment:
@@ -86,28 +185,30 @@ class ActiveInferenceEnvironment:
         - 20 steps of thermal noise to disrupt old habits.
         - 80 steps of freezing to lock in the new abstraction.
         """
+        # Precompute absolute weight sums as W does not evolve during settling
+        W_abs_sum = torch.sum(torch.abs(self.engine.W), dim=1)
+
         # THE KICK
         for _ in range(20):
-            self.engine.step(inject_thermal_noise=True, epsilon=0.1)
+            self.engine.step(inject_thermal_noise=True, epsilon=0.1, W_abs_sum=W_abs_sum)
             if self.input_ids is not None:
-                self.engine.velocities[:, self.input_ids] = 0.0
                 self.engine.velocities[:, self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
 
         # THE FREEZE
         s_history = []
         for _ in range(80):
-            self.engine.step(inject_thermal_noise=False, epsilon=0.1)
+            self.engine.step(inject_thermal_noise=False, epsilon=0.1, W_abs_sum=W_abs_sum)
             if self.input_ids is not None:
                 self.engine.velocities[:, self.input_ids] = 0.0
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
             s_history.append(self.engine.s.clone())
 
-        # Shape will be [batch_size, N]
-        fisher_diagonal = torch.var(torch.stack(s_history), dim=0)
-        # Average over batch for topology evolution
+        # If running in batch, calculate mean variance across the batch
+        # s_history is list of (batch_size, N)
+        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # (batch_size, N) if batched
         if fisher_diagonal.dim() == 2:
-            fisher_diagonal = torch.mean(fisher_diagonal, dim=0)
+            fisher_diagonal = fisher_diagonal.mean(dim=0)
         self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
 
         logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
@@ -135,9 +236,23 @@ class ActiveInferenceEnvironment:
 
         for c_nodes in committees:
             c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
-            # Take the average across batch dimension for variance thresholding
-            pre_activation_states = self.engine.s[:, c_indices]
-            state_variance = torch.var(torch.mean(pre_activation_states, dim=0), unbiased=False).item()
+            if self.engine.s.dim() == 2:
+                pre_activation_states = self.engine.s[:, c_indices]
+                rho_c = rho_s[:, c_indices].mean(dim=0)
+            else:
+                pre_activation_states = self.engine.s[c_indices]
+                rho_c = rho_s[c_indices]
+
+            int_energy_tensor = self.engine.internal_energy
+            if not isinstance(int_energy_tensor, torch.Tensor):
+                int_energy_tensor = torch.tensor(int_energy_tensor, dtype=torch.float32, device=self.engine.device)
+
+            if int_energy_tensor.dim() == 2:
+                internal_energy_sum = torch.sum(int_energy_tensor[:, c_indices].mean(dim=0)).item()
+            else:
+                internal_energy_sum = torch.sum(int_energy_tensor[c_indices]).item()
+
+            state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
                 continue
@@ -146,11 +261,17 @@ class ActiveInferenceEnvironment:
                 continue
 
             idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
-            w_subgraph = self.engine.W[idx1, idx2]
-            # Take average across batch for structural energy calculation
-            rho_c = torch.mean(rho_s[:, c_indices], dim=0)
+            W_tensor = self.engine.W
+            if not isinstance(W_tensor, torch.Tensor):
+                W_tensor = torch.tensor(W_tensor, dtype=torch.float32, device=self.engine.device)
+            w_subgraph = W_tensor[idx1, idx2].to(dtype=rho_s.dtype)
+
+            rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
             structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()
-            internal_energy_sum = torch.sum(torch.mean(self.engine.internal_energy[:, c_indices], dim=0)).item()
+
+            energy_1d = self.engine.internal_energy[0] if self.engine.internal_energy.dim() == 2 else self.engine.internal_energy
+            internal_energy_sum = torch.sum(energy_1d[c_indices]).item()
+
             total_energy_conserved = structural_energy + internal_energy_sum
 
             valid_committees.append(c_indices.cpu().numpy())
@@ -193,39 +314,19 @@ class ActiveInferenceEnvironment:
                 'nodes': stats['nodes'],
                 'variance': stats['variance'],
                 'energy': stats['energy_conserved'],
-                'semantic_mapping': semantic_mapping
+                'semantic_mapping': semantic_mapping,
+                'is_leaf': True,
+                'depth': 0
             })
 
-        syntax_rules = []
-        rule_idx = 1
-        num_committees = len(valid_committees)
-
-        for i in range(num_committees):
-            for j in range(i + 1, num_committees):
-                c_i_indices = torch.tensor(valid_committees[i], dtype=torch.long, device=self.engine.device)
-                c_j_indices = torch.tensor(valid_committees[j], dtype=torch.long, device=self.engine.device)
-                idx_i, idx_j = torch.meshgrid(c_i_indices, c_j_indices, indexing='ij')
-                w_between = self.engine.W[idx_i, idx_j]
-                non_zero_weights = w_between[torch.abs(w_between) > 0]
-
-                if len(non_zero_weights) > 0:
-                    mean_strength = torch.mean(non_zero_weights).item()
-                    if np.abs(mean_strength) > 0.2:
-                        name_i = committee_details[i]['name']
-                        name_j = committee_details[j]['name']
-                        syntax_rules.append(f"  Rule {rule_idx}: [Committee {name_i}] <== mutually predicts ==> [Committee {name_j}] (Strength: {mean_strength:.2f})")
-                        rule_idx += 1
-
         log_output = ["\n=== SYMBIOGENESIS EVENT: NEW NON-TRIVIAL GROUND TRUTH ==="]
-        for c in committee_details:
-            log_output.append(f"[Committee {c['name']}] Constituent Nodes: {{{len(c['nodes'])} nodes}}")
-            log_output.append(f"  -> Semantic Mapping: {c['semantic_mapping']}\n")
 
-        if syntax_rules:
-            log_output.append("SYNTAX (Emergent λ-Connections):")
-            log_output.extend(syntax_rules)
-        else:
-            log_output.append("SYNTAX: No strong relations between committees.")
+        # Build pure non-Archimedean hierarchy bypassing Euclidean crowding
+        forest = _build_ultrametric_tree(valid_committees, committee_details, self.engine.W)
+
+        for root in forest:
+            tree_lines = _format_ultrametric_tree(root, depth=0, is_last=True, prefix="")
+            log_output.extend(tree_lines)
 
         log_output.append("=========================================================\n")
         

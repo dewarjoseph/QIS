@@ -6,6 +6,54 @@ from QIS.core.engine import VectorizedEnergeticEngine, _rho
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+def _find_committees(W, internal_energy, cold_threshold=0.05, edge_threshold=0.8):
+    """
+    Identifies connected components (Committees) of Cold nodes
+    connected by strong lambda-edges.
+    """
+    n_nodes = W.shape[0]
+
+    # 1. Identify Cold Nodes
+    is_cold = internal_energy < cold_threshold
+    cold_indices = np.where(is_cold)[0]
+
+    # 2. Create Boolean Adjacency for Strong Edges
+    strong_edges = np.abs(W) > edge_threshold
+
+    # 3. Custom BFS to find connected components among Cold nodes
+    visited = set()
+    committees = []
+
+    for start_node in cold_indices:
+        if start_node in visited:
+            continue
+
+        # Start a new committee
+        committee = []
+        queue = [start_node]
+        visited.add(start_node)
+
+        while queue:
+            current = queue.pop(0)
+            committee.append(current)
+
+            # Find neighbors that are strictly:
+            # 1. Connected by a strong edge
+            # 2. Also "Cold"
+            # 3. Not yet visited
+            neighbors = np.where(strong_edges[current])[0]
+            for neighbor in neighbors:
+                if is_cold[neighbor] and neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+
+        # Only keep groupings of 2 or more nodes
+        if len(committee) > 1:
+            committees.append(committee)
+
+    return committees
+
+
 class ActiveInferenceEnvironment:
     """
     Agentic wrap for VectorizedEnergeticEngine.
@@ -56,49 +104,147 @@ class ActiveInferenceEnvironment:
 
     def check_symbiogenesis(self):
         """
-        Placeholder for Symbiogenesis logic (collapsing highly resonant groups
-        into Committee Nodes).
-
-        Currently detects and logs conditions for collapse, but doesn't resize arrays.
-        Roadmap (v3): Pre-allocate large arrays (N=1000) and mask dormant nodes.
-        When symbiogenesis occurs, activate a dormant node, wire it to the group,
-        and deactivate the constituent nodes.
+        Detects structural equilibrium and extracts the 'Intermediary Product' (New Grammar).
+        Performs a 'Virtual Collapse' to extract abstractions without physically resizing matrices.
         """
+        COLD_THRESHOLD = 0.05
+        STRONG_EDGE_THRESHOLD = 0.8
+        VARIANCE_THRESHOLD = 1e-4
+
+        # Part 1: Detect & Commodify (Symbiogenesis)
+        committees = _find_committees(
+            self.engine.W,
+            self.engine.internal_energy,
+            cold_threshold=COLD_THRESHOLD,
+            edge_threshold=STRONG_EDGE_THRESHOLD
+        )
+
+        valid_committees = []
+        committee_stats = []
+
         rho_s = _rho(self.engine.s)
 
-        # Simple detection heuristic:
-        # Find pairs of nodes with very similar states, very low internal energy,
-        # and high connection weights between them.
+        for c_nodes in committees:
+            c_indices = np.array(c_nodes)
 
-        # Tolerance thresholds
-        STATE_SIMILARITY_TOLERANCE = 0.05
-        ENERGY_THRESHOLD = 0.01
-        WEIGHT_THRESHOLD = 0.5
+            # State Verification: Variance of pre-activation states must be near zero
+            pre_activation_states = self.engine.s[c_indices]
+            state_variance = np.var(pre_activation_states)
 
-        detected_cliques = set()
+            if state_variance >= VARIANCE_THRESHOLD:
+                continue
 
-        # Vectorized optimization
-        # 1. Strong connection mask
-        strong_conn = np.abs(self.engine.W) > WEIGHT_THRESHOLD
+            # Virtual Commodification: Calculate total structural energy conserved
+            # 1. Structural energy of the sub-graph
+            # 0.5 * rho_s[C] @ W[C][:, C] @ rho_s[C]
+            w_subgraph = self.engine.W[np.ix_(c_indices, c_indices)]
+            rho_c = rho_s[c_indices]
+            structural_energy = 0.5 * np.dot(rho_c, np.dot(w_subgraph, rho_c))
 
-        # 2. Similar states mask
-        state_diffs = np.abs(rho_s[:, None] - rho_s[None, :])
-        similar_states = state_diffs < STATE_SIMILARITY_TOLERANCE
+            # 2. Internal thermodynamic energy
+            internal_energy_sum = np.sum(self.engine.internal_energy[c_indices])
 
-        # 3. Low energy mask
-        low_energy_nodes = self.engine.internal_energy < ENERGY_THRESHOLD
-        low_energy = low_energy_nodes[:, None] & low_energy_nodes[None, :]
+            total_energy_conserved = structural_energy + internal_energy_sum
 
-        # Combine masks and restrict to upper triangle (j > i)
-        valid_pairs = strong_conn & similar_states & low_energy
-        valid_pairs = np.triu(valid_pairs, k=1)
+            valid_committees.append(c_indices)
+            committee_stats.append({
+                'nodes': set(c_indices.tolist()),
+                'variance': state_variance,
+                'energy_conserved': total_energy_conserved
+            })
 
-        # Extract indices of valid pairs
-        i_indices, j_indices = np.where(valid_pairs)
+        if not valid_committees:
+            return
 
-        # Build set of cliques
-        detected_cliques = set(zip(i_indices.tolist(), j_indices.tolist()))
+        # Part 2: Extracting the New Grammar (Ground Truth)
+        greek_alphabet = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta',
+                          'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Mu',
+                          'Nu', 'Xi', 'Omicron', 'Pi', 'Rho', 'Sigma',
+                          'Tau', 'Upsilon', 'Phi', 'Chi', 'Psi', 'Omega']
 
-        if detected_cliques:
-            logger.info(f"Symbiogenesis Event Detected! Potential Committee Node candidates: {detected_cliques}")
-            # In a future iteration (v3), we would perform structural collapse here.
+        committee_details = []
+
+        for i, (c_indices, stats) in enumerate(zip(valid_committees, committee_stats)):
+            name_idx = i % len(greek_alphabet)
+            name_suffix = "" if i < len(greek_alphabet) else f"-{(i // len(greek_alphabet)) + 1}"
+            committee_name = f"{greek_alphabet[name_idx]}{name_suffix}"
+
+            # Semantic Mapping: analyze strong input drivers
+            input_drivers = []
+            if self.input_ids is not None:
+                # Weights from committee nodes to all input nodes
+                w_to_inputs = self.engine.W[np.ix_(c_indices, self.input_ids)]
+                # Mean connection strength from committee to each input node
+                mean_w_to_inputs = np.mean(w_to_inputs, axis=0)
+
+                # Get indices of inputs sorted by absolute connection strength
+                sorted_input_indices = np.argsort(np.abs(mean_w_to_inputs))[::-1]
+
+                # Take top 2-3 input drivers (with non-zero mean weight)
+                for idx in sorted_input_indices[:3]:
+                    w_val = mean_w_to_inputs[idx]
+                    if abs(w_val) > 0.01:
+                        original_input_node = self.input_ids[idx]
+                        input_drivers.append(f"{original_input_node} (w={w_val:.2f})")
+
+            semantic_mapping = ""
+            if input_drivers:
+                semantic_mapping = f"Strongly driven by Input Nodes {{{', '.join(input_drivers)}}}"
+            else:
+                semantic_mapping = "Latent abstraction (no strong direct inputs)"
+
+            committee_details.append({
+                'name': committee_name,
+                'nodes': stats['nodes'],
+                'variance': stats['variance'],
+                'energy': stats['energy_conserved'],
+                'semantic_mapping': semantic_mapping
+            })
+
+        # Syntax Rules (Emergent connections)
+        syntax_rules = []
+        rule_idx = 1
+        num_committees = len(valid_committees)
+
+        for i in range(num_committees):
+            for j in range(i + 1, num_committees):
+                c_i_indices = valid_committees[i]
+                c_j_indices = valid_committees[j]
+
+                # Weights between constituent nodes of Committee A and Committee B
+                w_between = self.engine.W[np.ix_(c_i_indices, c_j_indices)]
+
+                # Calculate the mean of all NON-ZERO edge weights
+                non_zero_weights = w_between[np.abs(w_between) > 0]
+
+                if len(non_zero_weights) > 0:
+                    mean_strength = np.mean(non_zero_weights)
+
+                    if np.abs(mean_strength) > 0.5:
+                        name_i = committee_details[i]['name']
+                        name_j = committee_details[j]['name']
+                        syntax_rules.append(
+                            f"  Rule {rule_idx}: [Committee {name_i}] <== mutually predicts ==> [Committee {name_j}] "
+                            f"(Connection Strength: {mean_strength:.2f})"
+                        )
+                        rule_idx += 1
+
+        # Log the Ground Truth
+        log_output = ["\n=== SYMBIOGENESIS EVENT: NEW NON-TRIVIAL GROUND TRUTH ==="]
+
+        for c in committee_details:
+            log_output.append(f"[Committee {c['name']}] formed by Constituent Nodes: {{{', '.join(map(str, sorted(c['nodes'])))}}}")
+            log_output.append(f"  -> Resonance Variance: {c['variance']:.5f}")
+            log_output.append(f"  -> Structural Energy Conserved: {c['energy']:.2f} J")
+            log_output.append(f"  -> Semantic Mapping: {c['semantic_mapping']}\n")
+
+        if syntax_rules:
+            log_output.append("SYNTAX (Emergent λ-Connections):")
+            log_output.extend(syntax_rules)
+        else:
+            log_output.append("SYNTAX (Emergent λ-Connections):")
+            log_output.append("  No strong semantic relationships detected between committees.")
+
+        log_output.append("=========================================================\n")
+
+        print("\n".join(log_output))

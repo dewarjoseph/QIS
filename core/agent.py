@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_threshold=0.5, edge_threshold=0.4):
     """
     Identifies connected components (Committees) of nodes 
-    connected by strong lambda-edges using GPU-resident Batched Label Propagation.
+    connected by strong lambda-edges using GPU-resident Batched Label Propagation using batched label propagation on the GPU.
     """
     N = W.shape[0]
 
@@ -205,10 +205,12 @@ class ActiveInferenceEnvironment:
                 self.engine.clamp_nodes(self.input_ids, self.current_data)
             s_history.append(self.engine.s.clone())
 
-        # Shape will be [N]
-        # s_history contains elements of shape (batch_size, N)
-        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # will be (batch_size, N)
-        self.engine.fisher_metric = fisher_diagonal[0] if fisher_diagonal.dim() == 2 else fisher_diagonal  # Store for topology evolution (using batch_size 1)
+        # If running in batch, calculate mean variance across the batch
+        # s_history is list of (batch_size, N)
+        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # (batch_size, N) if batched
+        if fisher_diagonal.dim() == 2:
+            fisher_diagonal = fisher_diagonal.mean(dim=0)
+        self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
 
         logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
 
@@ -235,7 +237,22 @@ class ActiveInferenceEnvironment:
 
         for c_nodes in committees:
             c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
-            pre_activation_states = self.engine.s[0, c_indices] if self.engine.s.dim() == 2 else self.engine.s[c_indices]
+            if self.engine.s.dim() == 2:
+                pre_activation_states = self.engine.s[:, c_indices]
+                rho_c = rho_s[:, c_indices].mean(dim=0)
+            else:
+                pre_activation_states = self.engine.s[c_indices]
+                rho_c = rho_s[c_indices]
+
+            int_energy_tensor = self.engine.internal_energy
+            if not isinstance(int_energy_tensor, torch.Tensor):
+                int_energy_tensor = torch.tensor(int_energy_tensor, dtype=torch.float32, device=self.engine.device)
+
+            if int_energy_tensor.dim() == 2:
+                internal_energy_sum = torch.sum(int_energy_tensor[:, c_indices].mean(dim=0)).item()
+            else:
+                internal_energy_sum = torch.sum(int_energy_tensor[c_indices]).item()
+
             state_variance = torch.var(pre_activation_states, unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
@@ -245,6 +262,11 @@ class ActiveInferenceEnvironment:
                 continue
 
             idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
+            W_tensor = self.engine.W
+            if not isinstance(W_tensor, torch.Tensor):
+                W_tensor = torch.tensor(W_tensor, dtype=torch.float32, device=self.engine.device)
+            w_subgraph = W_tensor[idx1, idx2].to(dtype=rho_s.dtype)
+
             w_subgraph = self.engine.W[idx1, idx2]
             rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
             structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c)).item()

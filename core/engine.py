@@ -75,6 +75,16 @@ class VectorizedEnergeticEngine:
         # --- bookkeeping ---
         self.time = 0.0
 
+    def resize_batch(self, new_batch_size: int):
+        """Dynamically resizes internal batch states to match given dimensions."""
+        if self.batch_size == new_batch_size:
+            return
+
+        self.batch_size = new_batch_size
+        self.s = torch.empty((self.batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
+        self.velocities = torch.zeros((self.batch_size, self.N), device=self.device)
+        self.internal_energy = torch.full((self.batch_size, self.N), 0.5, device=self.device)
+
     # ------------------------------------------------------------------
     # Observables
     # ------------------------------------------------------------------
@@ -90,7 +100,7 @@ class VectorizedEnergeticEngine:
     # Energy functional
     # ------------------------------------------------------------------
     def energy(self) -> torch.Tensor:
-        """Hopfield energy (batched): E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s"""
+        """Hopfield energy (batched): E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s (Mean over batch)"""
         rho_s = _rho(self.s)
         # Compute energy per sample in the batch
         # s: (batch_size, N), W: (N, N), b: (N)
@@ -177,6 +187,13 @@ class VectorizedEnergeticEngine:
             node_ids = torch.tensor(node_ids, dtype=torch.long, device=self.device)
         if not isinstance(values, torch.Tensor):
             values = torch.tensor(values, dtype=self.s.dtype, device=self.device)
+
+        # Dynamically resize batch if needed during inference/training
+        if values.dim() == 2:
+            self.resize_batch(values.shape[0])
+        elif values.dim() == 1 and self.batch_size > 1 and values.shape[0] != self.batch_size:
+            # Broadcast 1D values to current batch size
+            values = values.unsqueeze(0).expand(self.batch_size, -1)
 
         vals = torch.clamp(values, -0.99, 0.99)
         # Support clamping across the batch or specific samples
@@ -345,7 +362,7 @@ class VectorizedEnergeticEngine:
         # Landauer Erasure Tax
         erasure_mask = (torch.abs(self.W) < 0.005) & (W_prev != 0.0)
         # Since W is symmetric, we can just sum along dim=1 to get erased edges per node
-        erased_counts = erasure_mask.sum(dim=1).float()
+        erased_counts = erasure_mask.sum(dim=1).float() # (N,)
 
         # W = k_B * T * ln(2) * (number of erased bits)
         # using local constant 0.01 for k_B * ln(2)

@@ -13,6 +13,7 @@ The engine uses a Hopfield energy functional with tanh activation, ensuring
 guaranteed convergence and provably correct gradient computation.
 """
 
+import torch
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 
@@ -137,40 +138,39 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                 batch_idx = perm[start : start + bs]
                 actual_bs = len(batch_idx)
 
-                # accumulate weight deltas over the mini-batch
-                dW_accum = np.zeros_like(self.engine.W)
+                self.engine.resize_batch(actual_bs)
 
-                for i in batch_idx:
-                    x_sample = X_scaled[i]
-                    y_target = y[i]
-                    target_vals = self._encode_target(y_target, n_outputs)
+                # Vectorized batch processing
+                x_batch = X_scaled[batch_idx]
+                y_batch = y[batch_idx]
+                target_batch = np.array([self._encode_target(y_t, n_outputs) for y_t in y_batch])
 
-                    # === FREE PHASE ===
-                    self.engine.soft_reset()
-                    s_free = self.engine.settle(
-                        steps=self.settle_steps,
-                        clamp_ids=self.input_ids,
-                        clamp_values=x_sample,
-                        epsilon=self.epsilon,
-                        momentum=self.momentum,
-                    )
+                # === FREE PHASE ===
+                self.engine.soft_reset()
+                s_free = self.engine.settle(
+                    steps=self.settle_steps,
+                    clamp_ids=self.input_ids,
+                    clamp_values=x_batch,
+                    epsilon=self.epsilon,
+                    momentum=self.momentum,
+                )
 
-                    # === SAVE FREE-PHASE EQUILIBRIUM ===
-                    free_snapshot = self.engine.save_state()
+                # === SAVE FREE-PHASE EQUILIBRIUM ===
+                free_snapshot = self.engine.save_state()
 
-                    # === WEAKLY-CLAMPED PHASE ===
-                    # Start FROM the free-phase equilibrium
-                    self.engine.restore_state(free_snapshot)
-                    s_clamped = self.engine.settle(
-                        steps=self.settle_steps,
-                        clamp_ids=self.input_ids,
-                        clamp_values=x_sample,
-                        nudge_ids=self.output_ids,
-                        nudge_targets=target_vals,
-                        nudge_beta=self.nudge_strength,
-                        epsilon=self.epsilon,
-                        momentum=self.momentum,
-                    )
+                # === WEAKLY-CLAMPED PHASE ===
+                # Start FROM the free-phase equilibrium
+                self.engine.restore_state(free_snapshot)
+                s_clamped = self.engine.settle(
+                    steps=self.settle_steps,
+                    clamp_ids=self.input_ids,
+                    clamp_values=x_batch,
+                    nudge_ids=self.output_ids,
+                    nudge_targets=target_batch,
+                    nudge_beta=self.nudge_strength,
+                    epsilon=self.epsilon,
+                    momentum=self.momentum,
+                )
 
                     # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
                     # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
@@ -187,7 +187,7 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                 dW_accum /= actual_bs
                 
                 # Zero diagonal of dW
-                np.fill_diagonal(dW_accum, 0.0)
+                dW_accum.fill_diagonal_(0.0)
                 
                 # Symmetrize (required for Hopfield convergence)
                 dW_accum = 0.5 * (dW_accum + dW_accum.T)
@@ -199,7 +199,7 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
                 # Ensure symmetry
                 self.engine.W = 0.5 * (self.engine.W + self.engine.W.T)
-                np.fill_diagonal(self.engine.W, 0.0)
+                self.engine.W.fill_diagonal_(0.0)
 
             # Evolve topology between epochs
             self.engine.evolve_topology()
@@ -221,7 +221,8 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
     # ------------------------------------------------------------------
     def predict(self, X, freeze_outputs=True):
         X = np.asarray(X, dtype=np.float64)
-        predictions = np.empty(len(X), dtype=int)
+        n_samples = len(X)
+        predictions = np.empty(n_samples, dtype=int)
 
         # Use same scaling as training
         x_scale = 0.8 / (np.abs(X).max() + 1e-8)
@@ -264,9 +265,14 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
         # Extract answers via inner product in Hilbert space of output weight embeddings
         # states_np has shape (batch_size, N)
         state_embeddings = states_np[:, non_output_ids]
+        # Extract answers via inner product in Hilbert space of output weight embeddings
+        state_embeddings = states[:, non_output_ids] # (n_samples, N_non_out)
 
         # Compute inner products: (batch_size, len(non_output_ids)) @ (len(non_output_ids), len(output_ids))
         out_vals = np.dot(state_embeddings, weight_embeddings)
+        # Compute inner products using pre-hoisted weight embeddings
+        # batched dot product: (n_samples, N_non_out) @ (N_non_out, N_out) -> (n_samples, N_out)
+        out_vals = torch.matmul(state_embeddings, weight_embeddings).cpu().numpy()
 
         if out_vals.shape[1] == 1:
             predictions = (out_vals[:, 0] > 0).astype(int)
@@ -275,5 +281,9 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
 
         # Restore engine to batch_size 1 to avoid unexpected state
         self.engine.set_batch_size(1)
+        if out_vals.shape[1] == 1:
+            predictions = (out_vals[:, 0] > 0).astype(int)
+        else:
+            predictions = np.argmax(out_vals, axis=1).astype(int)
 
         return predictions

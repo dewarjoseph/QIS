@@ -260,10 +260,16 @@ class VectorizedEnergeticEngine:
         """Vectorized Hebbian growth/decay + wormhole formation."""
         rho_s = _rho(self.s)
 
+        # Thermodynamic overlay: calculate pairwise energy sum
+        E_sum = self.internal_energy[:, None] + self.internal_energy[None, :]
+        E_sum = np.clip(E_sum, 0.0, 20.0)
+
         # Correlation-based growth on existing connections
         corr = np.outer(rho_s, rho_s)
         growth = config.CONNECTION_GROWTH * np.maximum(0, corr)
-        decay = config.CONNECTION_DECAY * np.abs(self.W)
+
+        # Thermodynamic Pruning: decay scales with local thermal energy at the edge
+        decay = config.CONNECTION_DECAY * np.abs(self.W) * (1.0 + E_sum)
 
         self.W += (growth - decay) * self.dt
         self.W[np.abs(self.W) < 0.005] = 0.0
@@ -276,7 +282,10 @@ class VectorizedEnergeticEngine:
         # Wormhole formation
         state_diff = np.abs(rho_s[:, None] - rho_s[None, :])
         similarity = 1.0 - state_diff / 2.0  # 0 to 1
-        prob = similarity * config.WORMHOLE_PROB
+
+        # Thermodynamic Resonance: exponential penalty for high energy nodes
+        thermo_penalty = np.exp(-E_sum)
+        prob = similarity * config.WORMHOLE_PROB * thermo_penalty
 
         tunnels = np.random.rand(self.N, self.N) < prob
         tunnels &= (self.W == 0.0)
@@ -287,6 +296,9 @@ class VectorizedEnergeticEngine:
             self.W[tunnels] = np.random.uniform(-0.1, 0.1, size=int(tunnels.sum()))
             # Re-symmetrize
             self.W = 0.5 * (self.W + self.W.T)
+
+        # Final safety bounds on weights
+        np.clip(self.W, -2.0, 2.0, out=self.W)
 
     # ------------------------------------------------------------------
     # Diagnostics

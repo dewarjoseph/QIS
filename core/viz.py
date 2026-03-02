@@ -1,87 +1,129 @@
 import numpy as np
 import torch
-import networkx as nx
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
+from matplotlib.collections import LineCollection
+
+def fruchterman_reingold_layout(W: torch.Tensor, iterations: int = 50, optimal_distance: float = 0.1):
+    """
+    Pure PyTorch implementation of Fruchterman-Reingold force-directed layout.
+    """
+    N = W.shape[0]
+    device = W.device
+
+    # Random initial positions in [-1, 1]
+    pos = torch.rand((N, 2), device=device) * 2 - 1.0
+
+    # Pre-compute adjacency and edge weights
+    adj = (torch.abs(W) > 0.0).float()
+
+    # Temperature (step size) cools down over time
+    t = 1.0
+    dt = t / iterations
+
+    for _ in range(iterations):
+        # Calculate pairwise differences and distances
+        diff = pos.unsqueeze(1) - pos.unsqueeze(0)  # (N, N, 2)
+        dist = torch.norm(diff, dim=-1)  # (N, N)
+
+        # Avoid division by zero
+        dist = torch.clamp(dist, min=1e-5)
+
+        # Repulsive forces (Coulomb-like)
+        # f_r = optimal_distance^2 / dist
+        repulsive_mag = (optimal_distance ** 2) / dist
+        repulsive_force = diff * (repulsive_mag / dist).unsqueeze(-1)
+        # Diagonal is self-repulsion (set to 0)
+        repulsive_force = repulsive_force * (1 - torch.eye(N, device=device).unsqueeze(-1))
+        force = torch.sum(repulsive_force, dim=1)  # (N, 2)
+
+        # Attractive forces (Hooke-like along edges)
+        # f_a = dist^2 / optimal_distance
+        # Modulate by edge weight
+        attractive_mag = (dist ** 2) / optimal_distance
+        # Only apply where edges exist, scaled by weight magnitude
+        attractive_force = -diff * (attractive_mag / dist).unsqueeze(-1) * adj.unsqueeze(-1) * torch.abs(W).unsqueeze(-1)
+        force += torch.sum(attractive_force, dim=1)  # (N, 2)
+
+        # Limit displacement by temperature and apply
+        force_mag = torch.norm(force, dim=-1, keepdim=True)
+        force_mag = torch.clamp(force_mag, min=1e-5)
+        displacement = force * torch.clamp(force_mag, max=t) / force_mag
+
+        pos += displacement
+
+        # Cool down
+        t -= dt
+
+    return pos
 
 def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], fisher_metric: np.ndarray | torch.Tensor | None = None, filename: str = "symbiogenesis_topology.png"):
     """
-    Visualizes the physical matrix (W) using networkx and matplotlib.
+    Visualizes the physical matrix (W) using a pure PyTorch force-directed layout.
     Nodes are colored based on internal_energy (Blue = Cold/Stable, Red = Hot/High-Error).
     Edges are drawn as thin, solid lines for standard edges and thick, dashed lines for strong λ-connections.
     Committees are highlighted with a bounding box.
     """
-    if isinstance(W, torch.Tensor):
-        W = W.cpu().numpy()
-    if isinstance(internal_energy, torch.Tensor):
-        internal_energy = internal_energy.cpu().numpy()
+    if not isinstance(W, torch.Tensor):
+        W = torch.tensor(W, dtype=torch.float32)
+    if not isinstance(internal_energy, torch.Tensor):
+        internal_energy = torch.tensor(internal_energy, dtype=torch.float32)
+    if fisher_metric is not None and not isinstance(fisher_metric, torch.Tensor):
+        fisher_metric = torch.tensor(fisher_metric, dtype=torch.float32)
 
     # Average internal energy over batch if it has a batch dimension
     if internal_energy.ndim == 2:
         internal_energy = np.mean(internal_energy, axis=0)
 
     n_nodes = W.shape[0]
-    G = nx.Graph()
 
-    if isinstance(fisher_metric, torch.Tensor):
-        fisher_metric = fisher_metric.cpu().numpy()
+    # Compute layout on the same device as W (or fallback to CPU for small graphs)
+    pos_tensor = fruchterman_reingold_layout(W)
+    pos = pos_tensor.cpu().numpy()
 
-    # Add nodes with their internal energy and fisher metric as features
-    for i in range(n_nodes):
-        fm = fisher_metric[i] if fisher_metric is not None else 0.0
-        G.add_node(i, energy=internal_energy[i], fisher_metric=fm)
-
-    # Add edges based on the weight matrix W
-    for i in range(n_nodes):
-        for j in range(i + 1, n_nodes):
-            weight = W[i, j]
-            if abs(weight) > 0.0:  # Only add edges with non-zero weight
-                G.add_edge(i, j, weight=weight)
-
-    # Use spring layout based on edge weights
-    # This will naturally pull highly resonant, distance-breaking wormholes into tight clusters
-    pos = nx.spring_layout(G, weight='weight', seed=42)
+    W_np = W.cpu().numpy()
+    energy_np = internal_energy.cpu().numpy()
+    fisher_np = fisher_metric.cpu().numpy() if fisher_metric is not None else np.zeros(n_nodes)
 
     # Prepare figure
     fig, ax = plt.subplots(figsize=(12, 12))
 
     # Separate edges into standard and strong (λ-connections)
-    standard_edges = []
-    strong_edges = []
-    for u, v, data in G.edges(data=True):
-        if abs(data['weight']) >= 0.8:
-            strong_edges.append((u, v))
-        else:
-            standard_edges.append((u, v))
+    standard_segments = []
+    strong_segments = []
+
+    for i in range(n_nodes):
+        for j in range(i + 1, n_nodes):
+            weight = W_np[i, j]
+            if abs(weight) > 0.0:
+                segment = [pos[i], pos[j]]
+                if abs(weight) >= 0.8:
+                    strong_segments.append(segment)
+                else:
+                    standard_segments.append(segment)
 
     # Draw standard edges
-    nx.draw_networkx_edges(G, pos, edgelist=standard_edges, width=1.0, alpha=0.5, style='solid', edge_color='gray', ax=ax)
+    if standard_segments:
+        lc_std = LineCollection(standard_segments, linewidths=1.0, alpha=0.5, linestyle='solid', colors='gray')
+        ax.add_collection(lc_std)
 
     # Draw strong λ-connections
-    nx.draw_networkx_edges(G, pos, edgelist=strong_edges, width=2.5, alpha=0.8, style='dashed', edge_color='black', ax=ax)
+    if strong_segments:
+        lc_str = LineCollection(strong_segments, linewidths=2.5, alpha=0.8, linestyle='dashed', colors='black')
+        ax.add_collection(lc_str)
 
     # Node colors based on internal energy
-    # We map energy to a colormap (Blue -> Red)
-    node_energies = [G.nodes[i]['energy'] for i in G.nodes()]
-    # Normalize energies for the colormap, assuming typical range is [0, 10] based on thermal cooling bounds
-    # but we can just use the min and max observed to scale it better, or a fixed range.
     cmap = plt.cm.coolwarm
     vmin = 0.0
-    vmax = max(0.1, np.max(node_energies)) # Avoid division by zero
-
-    node_colors = [cmap((e - vmin) / (vmax - vmin)) for e in node_energies]
+    vmax = max(0.1, np.max(energy_np)) # Avoid division by zero
+    node_colors = [cmap((e - vmin) / (vmax - vmin)) for e in energy_np]
 
     # Scale node size by fisher metric (Curvature)
     base_size = 50
-    node_sizes = []
-    for i in range(n_nodes):
-        fm = G.nodes[i]['fisher_metric']
-        # Map fisher metric to a reasonable size multiplier
-        size_mult = 1.0 + (fm * 100.0) # Arbitrary scaling factor, adjust as needed
-        node_sizes.append(base_size * size_mult)
+    node_sizes = base_size * (1.0 + (fisher_np * 100.0))
 
     # Draw nodes
-    nx.draw_networkx_nodes(G, pos, node_color=node_colors, node_size=node_sizes, edgecolors='black', linewidths=1.0, ax=ax)
+    ax.scatter(pos[:, 0], pos[:, 1], s=node_sizes, c=node_colors, edgecolors='black', linewidths=1.0, zorder=3)
 
     # Highlight Committees with bounding boxes
     if committees:

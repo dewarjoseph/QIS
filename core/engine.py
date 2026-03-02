@@ -272,7 +272,7 @@ class VectorizedEnergeticEngine:
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
         if W_abs_sum is None:
             W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
-        self.internal_energy.add_(W_abs_sum, alpha=0.001)
+        self.internal_energy.add_(W_abs_sum, alpha=0.001 * self.dt)
 
         # Holographic Boundary Conditions: Treat clamped nodes as a heat bath
         if clamp_ids is not None and len(clamp_ids) > 0:

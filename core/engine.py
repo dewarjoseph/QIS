@@ -230,7 +230,7 @@ class VectorizedEnergeticEngine:
         net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
         # Negative energy gradient
-        neg_dE = -self.s + rho_p * net_input + self.biases.unsqueeze(0)
+        neg_dE = (rho_p * net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -242,20 +242,20 @@ class VectorizedEnergeticEngine:
             nudge_err = nudge_targets - rho_s[:, nudge_ids]
             nudge_force = torch.zeros((self.batch_size, self.N), device=self.device)
             nudge_force[:, nudge_ids] = nudge_beta * nudge_err
-            neg_dE += nudge_force
+            neg_dE.add_(nudge_force)
 
         # Momentum-based update
-        self.velocities = momentum * self.velocities + neg_dE
+        self.velocities.mul_(momentum).add_(neg_dE)
 
         # Inject thermal noise scaled by internal energy
         if inject_thermal_noise:
-            noise = torch.randn((self.batch_size, self.N), device=self.device) * self.internal_energy
-            self.velocities += noise
+            noise = torch.randn_like(self.velocities) * self.internal_energy
+            self.velocities.add_(noise)
 
-        self.s += epsilon * self.velocities
+        self.s.add_(self.velocities, alpha=epsilon)
 
         # Apply Decoherence: decay raw states proportional to their energy
-        self.s -= config.DECOHERENCE_FACTOR * self.internal_energy * self.s
+        self.s.sub_(config.DECOHERENCE_FACTOR * self.internal_energy * self.s)
 
         # Re-clamp
         if clamp_ids is not None and len(clamp_ids) > 0:
@@ -264,10 +264,11 @@ class VectorizedEnergeticEngine:
 
         # Update thermodynamic overlay (stateful and cooled)
         signals = net_input
-        errors = signals - self.s
+        errors = signals.sub_(self.s)
         # Bound errors to avoid overflow
-        errors = torch.clamp(errors, -10.0, 10.0)
-        self.internal_energy += (0.5 * errors ** 2) - (config.THERMAL_COOLING * self.internal_energy)
+        errors.clamp_(-10.0, 10.0)
+        errors.pow_(2).mul_(0.5)
+        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(errors)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
         if W_abs_sum is None:
@@ -282,7 +283,7 @@ class VectorizedEnergeticEngine:
                 clamp_ids_tensor = clamp_ids
             self.internal_energy[:, clamp_ids_tensor] = 1.0  # Constant temperature bath
 
-        self.internal_energy = torch.clamp(self.internal_energy, 0.0, 10.0) # bound internal energy
+        self.internal_energy.clamp_(0.0, 10.0) # bound internal energy
 
         self.time += self.dt
 

@@ -73,7 +73,7 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
 
     # Average internal energy over batch if it has a batch dimension
     if internal_energy.ndim == 2:
-        internal_energy = np.mean(internal_energy, axis=0)
+        internal_energy = internal_energy.mean(dim=0) if isinstance(internal_energy, torch.Tensor) else np.mean(internal_energy, axis=0)
 
     n_nodes = W.shape[0]
 

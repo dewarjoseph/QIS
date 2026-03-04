@@ -113,7 +113,7 @@ def main():
         hub_indices = torch.topk(degrees, k).indices
 
         # Calculate resonance: average absolute activation of hub nodes
-        hub_activations = torch.tanh(env.engine.s[hub_indices])
+        hub_activations = torch.tanh(env.engine.s[:, hub_indices])
         resonance = torch.mean(torch.abs(hub_activations)).item()
 
         logger.info(f"Hub Resonance: {resonance:.4f}")
@@ -150,7 +150,7 @@ def main():
             logger.info("Symbiogenesis Event Detected! Extracted committees.")
 
             # Convert valid_committees (list of numpy arrays) to list of lists for visualization
-            committees_list = [c.tolist() for c in valid_committees]
+            committees_list = [c.tolist() if hasattr(c, 'tolist') else list(c) for c in valid_committees]
 
             logger.info("Generating network visualization...")
             # Visualize the network's physical structure

@@ -5,3 +5,7 @@
 ## 2025-03-03 - [Optimize high-frequency loops with PyTorch in-place tensor operations]
 **Learning:** In PyTorch, using standard arithmetic operators (`+`, `-`, `*`, `**`) creates new temporary tensors in memory, leading to allocation overhead. Within high-frequency loops like `VectorizedEnergeticEngine.step()`, replacing these with in-place operations (`.add_()`, `.sub_()`, `.mul_()`, `.pow_()`, `.clamp_()`) can reduce execution latency by orders of magnitude and reduce memory pressure.
 **Action:** Always prefer in-place PyTorch tensor operations within the performance-critical inner loops of the physics engine, especially when the intermediate tensor values are no longer needed.
+
+## 2024-03-04 - Fusing Tensor Operations
+**Learning:** In highly iterated loops like `VectorizedEnergeticEngine.step()`, creating temporary tensors causes significant allocation overhead. I noticed multiple distinct calls to `tanh` for computing activation and derivative, along with new allocations in `.sub_(var1 * var2)` which caused implicit tensor creations.
+**Action:** When working in tight PyTorch tensor update loops, always fuse logic by directly applying `.mul_()`, `.add_()`, and `.sub_()` on a pre-allocated or discarded tensor (like `net_input` instead of `errors`), and use `alpha` in `.sub_` for fused multiply-add without temporary tensor allocation.

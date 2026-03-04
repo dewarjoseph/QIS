@@ -223,14 +223,16 @@ class VectorizedEnergeticEngine:
         The negative energy gradient is:
             -dE/ds_i = -s_i + rho'(s_i) * sum_j W_{ij} * rho(s_j) + b_i
         """
-        rho_s = _rho(self.s)
-        rho_p = _rho_prime(self.s)
+        # Inline _rho, avoid external function call
+        rho_s = torch.tanh(self.s)
 
         # Network input to each node
         net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
         # Negative energy gradient
-        neg_dE = (rho_p * net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+        # Inline _rho_prime and avoid an allocation by fusing rho_p logic
+        # 1.0 - rho_s * rho_s is the derivative.
+        neg_dE = (1.0 - rho_s * rho_s).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -255,7 +257,8 @@ class VectorizedEnergeticEngine:
         self.s.add_(self.velocities, alpha=epsilon)
 
         # Apply Decoherence: decay raw states proportional to their energy
-        self.s.sub_(config.DECOHERENCE_FACTOR * self.internal_energy * self.s)
+        # Use fused multiply-add for the decoherence calculation
+        self.s.sub_(self.internal_energy * self.s, alpha=config.DECOHERENCE_FACTOR)
 
         # Re-clamp
         if clamp_ids is not None and len(clamp_ids) > 0:
@@ -263,12 +266,9 @@ class VectorizedEnergeticEngine:
             pass
 
         # Update thermodynamic overlay (stateful and cooled)
-        signals = net_input
-        errors = signals.sub_(self.s)
-        # Bound errors to avoid overflow
-        errors.clamp_(-10.0, 10.0)
-        errors.pow_(2).mul_(0.5)
-        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(errors)
+        # Since net_input is no longer needed, we reuse it to store errors in-place
+        net_input.sub_(self.s).clamp_(-10.0, 10.0).pow_(2).mul_(0.5)
+        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(net_input)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
         if W_abs_sum is None:

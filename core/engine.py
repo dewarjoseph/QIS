@@ -242,9 +242,8 @@ class VectorizedEnergeticEngine:
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
 
             nudge_err = nudge_targets - rho_s[:, nudge_ids]
-            nudge_force = torch.zeros((self.batch_size, self.N), device=self.device)
-            nudge_force[:, nudge_ids] = nudge_beta * nudge_err
-            neg_dE.add_(nudge_force)
+            # Avoid allocating a full (batch_size, N) zero tensor just for a subset
+            neg_dE[:, nudge_ids].add_(nudge_err, alpha=nudge_beta)
 
         # Momentum-based update
         self.velocities.mul_(momentum).add_(neg_dE)

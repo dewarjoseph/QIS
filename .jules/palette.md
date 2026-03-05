@@ -1,0 +1,3 @@
+## 2024-05-18 - [Add ANSI Color Codes to Interactive Inference Client]
+**Learning:** Terminal CLI apps can become extremely difficult to read and distinguish parts without visual formatting. Adding simple ANSI color codes drastically improves accessibility, reducing visual fatigue for continuous log checking.
+**Action:** When implementing CLI loops or logging important state transitions in a terminal, apply specific semantic colors to user inputs (e.g., Green), system status (e.g., Dim/Cyan), and critical model outputs (e.g., Blue/Magenta). This micro-UX addition greatly improves the interactive testing experience.

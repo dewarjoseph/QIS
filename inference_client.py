@@ -27,15 +27,24 @@ def main():
         device=device
     )
 
-    print("\n=======================================================")
-    print("   THERMODYNAMIC AI CHAT TERMINAL INITIALIZED")
-    print("   Type your messages. The matrix will absorb them.")
-    print("   Type 'exit' or 'quit' to stop.")
-    print("=======================================================\n")
+    # ANSI Color Codes for better CLI UX
+    CYAN = '\033[96m'
+    GREEN = '\033[92m'
+    BLUE = '\033[94m'
+    MAGENTA = '\033[95m'
+    RED = '\033[91m'
+    RESET = '\033[0m'
+    DIM = '\033[2m'
+
+    print(f"\n{CYAN}======================================================={RESET}")
+    print(f"   {CYAN}THERMODYNAMIC AI CHAT TERMINAL INITIALIZED{RESET}")
+    print(f"   {DIM}Type your messages. The matrix will absorb them.{RESET}")
+    print(f"   {DIM}Type 'exit' or 'quit' to stop.{RESET}")
+    print(f"{CYAN}======================================================={RESET}\n")
 
     while True:
         # Get user input
-        user_text = input("You: ")
+        user_text = input(f"{GREEN}You: {RESET}")
         if user_text.lower() in ['exit', 'quit']:
             break
         if not user_text.strip():
@@ -46,12 +55,12 @@ def main():
         try:
             requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding.tolist()})
         except requests.exceptions.ConnectionError:
-            print("[Error: Cannot connect to train_server. Is it running?]")
+            print(f"{RED}[Error: Cannot connect to train_server. Is it running?]{RESET}")
             continue
 
         # Poll the server to see if this message triggered a topological collapse
         grammar_found = False
-        print("[Matrix absorbing data...]")
+        print(f"{DIM}[Matrix absorbing data...]{RESET}")
         
         for _ in range(3): # Poll 3 times
             time.sleep(1.5)
@@ -60,7 +69,7 @@ def main():
                 data = resp.json()
                 if data and data.get("grammar"):
                     grammar_text = data["grammar"]
-                    print(f"\n[SYMBIOGENESIS DETECTED in the Physics Engine]\n{grammar_text}")
+                    print(f"\n{MAGENTA}[SYMBIOGENESIS DETECTED in the Physics Engine]{RESET}\n{MAGENTA}{grammar_text}{RESET}")
 
                     # Use the LLM to explain the physics
                     prompt = f"<|system|>\nYou are a thermodynamic AI. You just formed these physical abstractions: {grammar_text}. Explain what semantic connection you just made regarding the user's messages. Keep it brief.<|user|>\n{user_text}<|assistant|>\n"
@@ -68,12 +77,12 @@ def main():
                     response = chat_pipeline(prompt, max_new_tokens=150, truncation=True)
                     clean_response = response[0]['generated_text'].split("<|assistant|>\n")[-1]
                     
-                    print(f"\nAI: {clean_response}\n")
+                    print(f"\n{BLUE}AI: {clean_response}{RESET}\n")
                     grammar_found = True
                     break
         
         if not grammar_found:
-            print("[Data absorbed into the heat bath. No new abstractions formed yet.]\n")
+            print(f"{DIM}[Data absorbed into the heat bath. No new abstractions formed yet.]{RESET}\n")
 
 if __name__ == "__main__":
     main()

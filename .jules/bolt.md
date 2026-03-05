@@ -9,3 +9,7 @@
 ## 2024-03-04 - Fusing Tensor Operations
 **Learning:** In highly iterated loops like `VectorizedEnergeticEngine.step()`, creating temporary tensors causes significant allocation overhead. I noticed multiple distinct calls to `tanh` for computing activation and derivative, along with new allocations in `.sub_(var1 * var2)` which caused implicit tensor creations.
 **Action:** When working in tight PyTorch tensor update loops, always fuse logic by directly applying `.mul_()`, `.add_()`, and `.sub_()` on a pre-allocated or discarded tensor (like `net_input` instead of `errors`), and use `alpha` in `.sub_` for fused multiply-add without temporary tensor allocation.
+
+## 2025-03-03 - [Optimize sparse subset updates using indexing in tight loops]
+**Learning:** In PyTorch, constructing a full `(batch_size, N)` zero tensor to apply a small update (like a nudge force on a few output nodes) adds severe and unnecessary memory allocation overhead in high-frequency loops (e.g., `VectorizedEnergeticEngine.step()`).
+**Action:** Use advanced indexing combined with in-place operations (`neg_dE[:, nudge_ids].add_(nudge_err, alpha=nudge_beta)`) to perform updates only on the necessary sparse subset without allocating an intermediate full-sized dense zero tensor.

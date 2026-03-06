@@ -231,8 +231,8 @@ class VectorizedEnergeticEngine:
 
         # Negative energy gradient
         # Inline _rho_prime and avoid an allocation by fusing rho_p logic
-        # 1.0 - rho_s * rho_s is the derivative.
-        neg_dE = (1.0 - rho_s * rho_s).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+        # 1.0 - rho_s * rho_s is the derivative. Using square().neg_().add_(1.0) avoids 1 intermediate tensor
+        neg_dE = rho_s.square().neg_().add_(1.0).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -256,8 +256,8 @@ class VectorizedEnergeticEngine:
         self.s.add_(self.velocities, alpha=epsilon)
 
         # Apply Decoherence: decay raw states proportional to their energy
-        # Use fused multiply-add for the decoherence calculation
-        self.s.sub_(self.internal_energy * self.s, alpha=config.DECOHERENCE_FACTOR)
+        # Use addcmul_ (fused multiply-add) to avoid allocating an intermediate tensor
+        self.s.addcmul_(self.internal_energy, self.s, value=-config.DECOHERENCE_FACTOR)
 
         # Re-clamp
         if clamp_ids is not None and len(clamp_ids) > 0:
@@ -266,7 +266,7 @@ class VectorizedEnergeticEngine:
 
         # Update thermodynamic overlay (stateful and cooled)
         # Since net_input is no longer needed, we reuse it to store errors in-place
-        net_input.sub_(self.s).clamp_(-10.0, 10.0).pow_(2).mul_(0.5)
+        net_input.sub_(self.s).clamp_(-10.0, 10.0).square_().mul_(0.5)
         self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(net_input)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)

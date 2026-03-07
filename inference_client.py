@@ -1,6 +1,7 @@
 import torch
 import requests
 import time
+import sys
 import logging
 from sentence_transformers import SentenceTransformer
 from transformers import pipeline
@@ -62,14 +63,26 @@ def main():
 
         # Poll the server to see if this message triggered a topological collapse
         grammar_found = False
-        print(f"{Colors.OKCYAN}[Matrix absorbing data...]{Colors.ENDC}")
+
+        spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+        spinner_idx = 0
+
+        print(f"{Colors.OKCYAN}[Matrix absorbing data...] {Colors.ENDC}", end="", flush=True)
         
         for _ in range(3): # Poll 3 times
-            time.sleep(1.5)
+            # Break 1.5s sleep into 15 chunks of 0.1s for the spinner
+            for _ in range(15):
+                print(f"\b{Colors.OKCYAN}{spinner[spinner_idx % len(spinner)]}{Colors.ENDC}", end="", flush=True)
+                spinner_idx += 1
+                time.sleep(0.1)
+
             resp = requests.get(f"{SERVER_URL}/grammar")
             if resp.status_code == 200:
                 data = resp.json()
                 if data and data.get("grammar"):
+                    # Clear the spinner line before printing new info
+                    sys.stdout.write('\r\033[K')
+
                     grammar_text = data["grammar"]
                     print(f"\n{Colors.WARNING}{Colors.BOLD}[SYMBIOGENESIS DETECTED in the Physics Engine]{Colors.ENDC}\n{Colors.WARNING}{grammar_text}{Colors.ENDC}")
 
@@ -84,6 +97,8 @@ def main():
                     break
         
         if not grammar_found:
+            # Clear the spinner line
+            sys.stdout.write('\r\033[K')
             print(f"{Colors.OKBLUE}[Data absorbed into the heat bath. No new abstractions formed yet.]{Colors.ENDC}\n")
 
 if __name__ == "__main__":

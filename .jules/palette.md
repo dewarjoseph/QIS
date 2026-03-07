@@ -1,3 +1,7 @@
 ## 2025-03-03 - [Semantic ANSI colors for CLI readability and accessibility]
 **Learning:** In terminal-based CLI tools, distinguishing between user input, system status, errors, and output text via plain text formatting is insufficient for optimal user experience and accessibility. Standardizing semantic ANSI color escape codes drastically reduces cognitive load by visually organizing information types and drawing attention exactly where it's needed in dense console outputs.
 **Action:** Always apply semantic ANSI color escape codes (e.g., distinct colors for inputs, system messages, errors, and responses) to improve visual distinguishability and structure for text-based CLI tools in this codebase.
+
+## 2025-03-03 - [Dynamic CLI loading states improve perceived performance]
+**Learning:** Static console outputs (e.g., "Matrix absorbing data...") during multi-second blocking operations lead to user uncertainty about whether the system has hung or is still processing. Implementing a dynamic CLI loading spinner provides continuous visual feedback that the process is active, which significantly improves perceived performance and trust in the terminal UI.
+**Action:** Replace static "wait" print statements with animated console spinners that clear cleanly upon completion, especially when polling endpoints.

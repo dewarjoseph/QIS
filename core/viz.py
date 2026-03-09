@@ -15,34 +15,46 @@ def fruchterman_reingold_layout(W: torch.Tensor, iterations: int = 50, optimal_d
     pos = torch.rand((N, 2), device=device) * 2 - 1.0
 
     # Pre-compute adjacency and edge weights
-    adj = (torch.abs(W) > 0.0).float()
+    W_abs = torch.abs(W)
+    adj = (W_abs > 0.0).float()
+
+    # Pre-compute constant factors and masks
+    opt_dist_sq = optimal_distance ** 2
+    # Self-repulsion mask: (N, N, 1) to avoid division by zero on diagonal and zeroing self-force
+    self_repulsion_mask = (1 - torch.eye(N, device=device)).unsqueeze(-1)
+
+    # Pre-compute attractive force base: (N, N, 1)
+    # attractive_force = -diff * (dist^2 / optimal_distance / dist).unsqueeze(-1) * adj.unsqueeze(-1) * W_abs.unsqueeze(-1)
+    # attractive_force = -diff * (dist / optimal_distance).unsqueeze(-1) * adj.unsqueeze(-1) * W_abs.unsqueeze(-1)
+    # We can pre-combine adj and W_abs
+    attractive_weights = (adj * W_abs).unsqueeze(-1)
 
     # Temperature (step size) cools down over time
     t = 1.0
     dt = t / iterations
 
+    # Hoist unsqueezed versions of pos. Since pos is updated in-place, these views stay valid.
+    pos_u1 = pos.unsqueeze(1) # (N, 1, 2)
+    pos_u0 = pos.unsqueeze(0) # (1, N, 2)
+
     for _ in range(iterations):
-        # Calculate pairwise differences and distances
-        diff = pos.unsqueeze(1) - pos.unsqueeze(0)  # (N, N, 2)
-        dist = torch.norm(diff, dim=-1)  # (N, N)
+        # Calculate pairwise differences and distances using hoisted views
+        diff = pos_u1 - pos_u0  # (N, N, 2)
+        dist = torch.norm(diff, dim=-1, keepdim=True)  # (N, N, 1)
 
         # Avoid division by zero
         dist = torch.clamp(dist, min=1e-5)
 
         # Repulsive forces (Coulomb-like)
-        # f_r = optimal_distance^2 / dist
-        repulsive_mag = (optimal_distance ** 2) / dist
-        repulsive_force = diff * (repulsive_mag / dist).unsqueeze(-1)
+        # f_r = (optimal_distance^2 / dist) * (diff / dist) = diff * (optimal_distance^2 / dist^2)
+        repulsive_force = diff * (opt_dist_sq / (dist * dist))
         # Diagonal is self-repulsion (set to 0)
-        repulsive_force = repulsive_force * (1 - torch.eye(N, device=device).unsqueeze(-1))
+        repulsive_force = repulsive_force * self_repulsion_mask
         force = torch.sum(repulsive_force, dim=1)  # (N, 2)
 
         # Attractive forces (Hooke-like along edges)
-        # f_a = dist^2 / optimal_distance
-        # Modulate by edge weight
-        attractive_mag = (dist ** 2) / optimal_distance
-        # Only apply where edges exist, scaled by weight magnitude
-        attractive_force = -diff * (attractive_mag / dist).unsqueeze(-1) * adj.unsqueeze(-1) * torch.abs(W).unsqueeze(-1)
+        # f_a = (dist^2 / optimal_distance) * (-diff / dist) = -diff * (dist / optimal_distance)
+        attractive_force = -diff * (dist / optimal_distance) * attractive_weights
         force += torch.sum(attractive_force, dim=1)  # (N, 2)
 
         # Limit displacement by temperature and apply
@@ -50,6 +62,7 @@ def fruchterman_reingold_layout(W: torch.Tensor, iterations: int = 50, optimal_d
         force_mag = torch.clamp(force_mag, min=1e-5)
         displacement = force * torch.clamp(force_mag, max=t) / force_mag
 
+        # Update in-place to keep views valid
         pos += displacement
 
         # Cool down

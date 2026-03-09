@@ -319,8 +319,11 @@ class VectorizedEnergeticEngine:
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
 
         # Initial clamp
+        precomputed_clamp_atanh = None
         if clamp_ids is not None and clamp_values is not None:
             self.clamp_nodes(clamp_ids, clamp_values)
+            # Precompute atanh for high-frequency reclamping in the loop
+            precomputed_clamp_atanh = self.s[:, clamp_ids].clone()
 
         # Precompute absolute weight sums to avoid recalculating in step()
         # as W is guaranteed NOT to evolve during settling.
@@ -336,9 +339,9 @@ class VectorizedEnergeticEngine:
                 momentum=momentum,
                 W_abs_sum=W_abs_sum,
             )
-            # Re-clamp each step
-            if clamp_ids is not None and clamp_values is not None:
-                self.clamp_nodes(clamp_ids, clamp_values)
+            # Re-clamp each step using precomputed values
+            if precomputed_clamp_atanh is not None:
+                self.s[:, clamp_ids] = precomputed_clamp_atanh
 
         return self.get_states()
 

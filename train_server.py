@@ -3,12 +3,10 @@ import logging
 import os
 import torch
 import numpy as np
-from fastapi import FastAPI, BackgroundTasks, status
+from fastapi import FastAPI, status
 from pydantic import BaseModel
 from typing import List, Optional
 
-from core.engine import VectorizedEnergeticEngine
-from core.agent import ActiveInferenceEnvironment
 from core.viz import plot_network_topology
 
 logging.basicConfig(level=logging.INFO)
@@ -57,7 +55,6 @@ async def background_processing_loop():
 
                 # Optional: generate visualization
                 try:
-                    from core.viz import plot_network_topology
                     committees_list = [c.tolist() for c in valid_committees]
                     plot_network_topology(
                         W=env.engine.W,

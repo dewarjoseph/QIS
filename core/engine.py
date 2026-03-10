@@ -52,6 +52,7 @@ class VectorizedEnergeticEngine:
     def __init__(self, n_nodes: int, *, dt: float | None = None, batch_size: int = 1):
         self.N = n_nodes
         self.batch_size = batch_size
+        self.batch_size = batch_size
         self.dt = dt if dt is not None else config.DT
 
         if torch.cuda.is_available():

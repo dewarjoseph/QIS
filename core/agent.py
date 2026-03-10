@@ -397,7 +397,7 @@ class ActiveInferenceEnvironment:
             })
 
         if not valid_committees:
-            return None
+            return None, None
 
         # Extract Grammar (Ground Truth)
         greek_alphabet = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta']
@@ -454,4 +454,4 @@ class ActiveInferenceEnvironment:
         
         # We attach the extracted text dynamically to be caught by train_server.py
         self.latest_grammar = extracted_text 
-        return valid_committees
+        return valid_committees, extracted_text

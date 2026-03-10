@@ -44,14 +44,13 @@ async def background_processing_loop():
             # Run physics (This will now run the 100-step Biological Cycle)
             env.settle()
             
-            # CORRECTED: It only returns valid_committees or None
-            valid_committees = env.action_evolution()
+            valid_committees, extracted_text = env.action_evolution()
 
             if valid_committees is not None:
                 logger.info("Symbiogenesis Event Detected!")
                 
                 # Safely grab the text we stored during check_symbiogenesis
-                LATEST_GRAMMAR = getattr(env, 'latest_grammar', "Committees formed but no grammar extracted.")
+                LATEST_GRAMMAR = extracted_text if extracted_text else "Committees formed but no grammar extracted."
 
                 # Optional: generate visualization
                 try:

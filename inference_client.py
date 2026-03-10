@@ -67,32 +67,35 @@ def main():
         spinner_chars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
         spinner_idx = 0
         
-        for _ in range(3): # Poll 3 times
-            # Sleep for 1.5 seconds, but animate a spinner
-            for _ in range(15):
-                sys.stdout.write(f"\r\033[K{Colors.OKCYAN}{spinner_chars[spinner_idx]} [Matrix absorbing data...]{Colors.ENDC}")
-                sys.stdout.flush()
-                spinner_idx = (spinner_idx + 1) % len(spinner_chars)
-                time.sleep(0.1)
+        # Poll up to 45 times (total 4.5 seconds maximum)
+        for _ in range(45):
+            sys.stdout.write(f"\r\033[K{Colors.OKCYAN}{spinner_chars[spinner_idx]} [Matrix absorbing data...]{Colors.ENDC}")
+            sys.stdout.flush()
+            spinner_idx = (spinner_idx + 1) % len(spinner_chars)
 
-            resp = requests.get(f"{SERVER_URL}/grammar")
-            if resp.status_code == 200:
-                data = resp.json()
-                if data and data.get("grammar"):
-                    sys.stdout.write(f"\r\033[K")
-                    sys.stdout.flush()
-                    grammar_text = data["grammar"]
-                    print(f"{Colors.WARNING}{Colors.BOLD}[SYMBIOGENESIS DETECTED in the Physics Engine]{Colors.ENDC}\n{Colors.WARNING}{grammar_text}{Colors.ENDC}")
+            try:
+                resp = requests.get(f"{SERVER_URL}/grammar")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if data and data.get("grammar"):
+                        sys.stdout.write(f"\r\033[K")
+                        sys.stdout.flush()
+                        grammar_text = data["grammar"]
+                        print(f"{Colors.WARNING}{Colors.BOLD}[SYMBIOGENESIS DETECTED in the Physics Engine]{Colors.ENDC}\n{Colors.WARNING}{grammar_text}{Colors.ENDC}")
 
-                    # Use the LLM to explain the physics
-                    prompt = f"<|system|>\nYou are a thermodynamic AI. You just formed these physical abstractions: {grammar_text}. Explain what semantic connection you just made regarding the user's messages. Keep it brief.<|user|>\n{user_text}<|assistant|>\n"
-                    
-                    response = chat_pipeline(prompt, max_new_tokens=150, truncation=True)
-                    clean_response = response[0]['generated_text'].split("<|assistant|>\n")[-1]
-                    
-                    print(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} {clean_response}\n")
-                    grammar_found = True
-                    break
+                        # Use the LLM to explain the physics
+                        prompt = f"<|system|>\nYou are a thermodynamic AI. You just formed these physical abstractions: {grammar_text}. Explain what semantic connection you just made regarding the user's messages. Keep it brief.<|user|>\n{user_text}<|assistant|>\n"
+
+                        response = chat_pipeline(prompt, max_new_tokens=150, truncation=True)
+                        clean_response = response[0]['generated_text'].split("<|assistant|>\n")[-1]
+
+                        print(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} {clean_response}\n")
+                        grammar_found = True
+                        break
+            except requests.exceptions.ConnectionError:
+                pass
+
+            time.sleep(0.1)
         
         if not grammar_found:
             sys.stdout.write(f"\r\033[K")

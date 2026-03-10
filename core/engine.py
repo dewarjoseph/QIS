@@ -101,14 +101,19 @@ class VectorizedEnergeticEngine:
     # Energy functional
     # ------------------------------------------------------------------
     def energy(self) -> torch.Tensor:
-        """Hopfield energy (batched): E = 0.5*s^T@s - 0.5*rho(s)^T@W@rho(s) - b^T@s (Mean over batch)"""
+        """
+        Predictive Coding Free Energy (batched):
+        E = 0.5 * ||s - W @ rho(s) - b||^2
+        The energy represents the local prediction error across the topology.
+        Returns tensor of shape (batch_size,)
+        """
         rho_s = _rho(self.s)
-        # Compute energy per sample in the batch
         # s: (batch_size, N), W: (N, N), b: (N)
-        term1 = 0.5 * torch.sum(self.s * self.s, dim=1)
-        term2 = 0.5 * torch.sum(rho_s * (rho_s @ self.W), dim=1)
-        term3 = torch.sum(self.biases.unsqueeze(0) * self.s, dim=1)
-        return term1 - term2 - term3
+        prediction = rho_s @ self.W + self.biases.unsqueeze(0)
+        error = self.s - prediction
+
+        # Mean energy per sample in batch
+        return 0.5 * torch.sum(error * error, dim=1)
 
     # ------------------------------------------------------------------
     # Initialisation helpers
@@ -230,10 +235,18 @@ class VectorizedEnergeticEngine:
         # Network input to each node
         net_input = rho_s @ self.W  # batched matmul: (batch_size, N) @ (N, N)
 
-        # Negative energy gradient
-        # Inline _rho_prime and avoid an allocation by fusing rho_p logic
-        # 1.0 - rho_s * rho_s is the derivative. Using square().neg_().add_(1.0) avoids 1 intermediate tensor
-        neg_dE = rho_s.square().neg_().add_(1.0).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+        # Prediction Error: e = s - W @ rho(s) - b
+        # Let's compute this continuously.
+        prediction = net_input + self.biases.unsqueeze(0)
+        error = self.s - prediction
+
+        # In Predictive Coding, -dE/ds = -error + rho'(s) * (error @ W.T)
+        # Because W is symmetric, W.T = W.
+        # Using square().neg_().add_(1.0) for derivative of tanh
+        rho_prime = rho_s.square().neg_().add_(1.0)
+        feedback = error @ self.W
+
+        neg_dE = -error + rho_prime * feedback
 
         # Nudge force (for weakly-clamped phase)
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
@@ -256,6 +269,11 @@ class VectorizedEnergeticEngine:
 
         self.s.add_(self.velocities, alpha=epsilon)
 
+        # Update thermodynamic overlay directly using prediction error
+        # Prediction error becomes heat
+        current_heat = 0.5 * error.square()
+        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(current_heat, alpha=0.1)
+
         # Apply Decoherence: decay raw states proportional to their energy
         # Use addcmul_ (fused multiply-add) to avoid allocating an intermediate tensor
         self.s.addcmul_(self.internal_energy, self.s, value=-config.DECOHERENCE_FACTOR)
@@ -264,11 +282,6 @@ class VectorizedEnergeticEngine:
         if clamp_ids is not None and len(clamp_ids) > 0:
             # Restore clamped values (done by caller via clamp_nodes)
             pass
-
-        # Update thermodynamic overlay (stateful and cooled)
-        # Since net_input is no longer needed, we reuse it to store errors in-place
-        net_input.sub_(self.s).clamp_(-10.0, 10.0).square_().mul_(0.5)
-        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(net_input)
 
         # Metabolic Constraints: Maintaining high-weight edges generates continuous heat (Metabolic Tax)
         if W_abs_sum is None:
@@ -370,16 +383,23 @@ class VectorizedEnergeticEngine:
         W_prev = self.W.clone()
 
         # Manifold-Aware Learning Rate: scale plasticity inversely by Fisher Information
+        # Also directly tie PLASTICITY_SCALE to local node prediction error (Energy)
+        local_plasticity = config.PLASTICITY_SCALE * (E_sum / 2.0)
+
         if hasattr(self, 'fisher_metric'):
             fisher_product = self.fisher_metric.unsqueeze(1) * self.fisher_metric.unsqueeze(0)
-            plasticity_scale = 1.0 / (1.0 + fisher_product)
+            plasticity_scale = local_plasticity / (1.0 + fisher_product)
         else:
-            plasticity_scale = 1.0
+            plasticity_scale = local_plasticity
 
         self.W += (growth - decay) * self.dt * plasticity_scale
 
+        # Prune decohered edges strictly
+        decohered_edges = (torch.abs(self.W) < 0.005) & (E_sum < 0.1)
+        self.W[decohered_edges] = 0.0
+
         # Landauer Erasure Tax
-        erasure_mask = (torch.abs(self.W) < 0.005) & (W_prev != 0.0)
+        erasure_mask = (torch.abs(self.W) == 0.0) & (W_prev != 0.0)
         # Since W is symmetric, we can just sum along dim=1 to get erased edges per node
         erased_counts = erasure_mask.sum(dim=1).float() # (N,)
 

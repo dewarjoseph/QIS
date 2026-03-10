@@ -215,7 +215,8 @@ with tab4:
                 st.markdown(msg)
                 st.session_state.chat_messages.append({"role": "assistant", "content": msg})
 
-import networkx as nx
+import torch
+from core.viz import fruchterman_reingold_layout
 
 # --- TAB 5: Dark Matter & Latent Grammar ---
 with tab5:
@@ -289,36 +290,38 @@ with tab5:
             st.subheader("Topological Network Map")
             st.markdown("Graph representation of the Adjacency Matrix highlighting sparse 'Wormhole' connections.")
 
-            with st.spinner("Calculating Fruchterman-Reingold Spring Layout..."):
+            with st.spinner("Calculating Pure PyTorch Fruchterman-Reingold Topology..."):
                 # Sub-sample if graph is too large for webgl performance
                 plot_N = min(N_nodes, 150)
-                sub_adj = adjacency[:plot_N, :plot_N]
+                sub_adj = torch.tensor(adjacency[:plot_N, :plot_N], dtype=torch.float32)
 
-                G = nx.from_numpy_array(sub_adj)
-                pos = nx.spring_layout(G, dim=2, seed=42)
+                # Execute PyTorch parallel tensor physics for layout
+                pos_tensor = fruchterman_reingold_layout(sub_adj, iterations=50)
+                pos = pos_tensor.cpu().numpy()
 
                 edge_x = []
                 edge_y = []
-                edge_colors = []
-
                 wormhole_x = []
                 wormhole_y = []
 
                 # We categorize edges: weak/local vs strong/wormhole
-                for edge in G.edges(data=True):
-                    x0, y0 = pos[edge[0]]
-                    x1, y1 = pos[edge[1]]
-                    weight = edge[2]['weight']
+                sub_adj_np = sub_adj.numpy()
+                for i in range(plot_N):
+                    for j in range(i + 1, plot_N):
+                        weight = sub_adj_np[i, j]
+                        if weight > 0.0:
+                            x0, y0 = pos[i]
+                            x1, y1 = pos[j]
 
-                    if weight > 1.2:  # Threshold for Wormholes
-                        wormhole_x.extend([x0, x1, None])
-                        wormhole_y.extend([y0, y1, None])
-                    elif weight > 0.1: # Threshold for normal edges
-                        edge_x.extend([x0, x1, None])
-                        edge_y.extend([y0, y1, None])
+                            if weight > 1.2:  # Threshold for Wormholes
+                                wormhole_x.extend([x0, x1, None])
+                                wormhole_y.extend([y0, y1, None])
+                            elif weight > 0.1: # Threshold for normal edges
+                                edge_x.extend([x0, x1, None])
+                                edge_y.extend([y0, y1, None])
 
-                node_x = [pos[k][0] for k in G.nodes()]
-                node_y = [pos[k][1] for k in G.nodes()]
+                node_x = pos[:, 0]
+                node_y = pos[:, 1]
 
                 # Create Plotly traces
                 edge_trace = go.Scatter(
@@ -351,7 +354,7 @@ with tab5:
                     name='Nodes'
                 )
 
-                node_text = [f"Node {k}<br>Energy: {energy_vector[k]:.2f}<br>Plast: {plasticity_vector[k]:.2f}" for k in G.nodes()]
+                node_text = [f"Node {k}<br>Energy: {energy_vector[k]:.2f}<br>Plast: {plasticity_vector[k]:.2f}" for k in range(plot_N)]
                 node_trace.text = node_text
 
                 fig_graph = go.Figure(data=[edge_trace, wormhole_trace, node_trace],

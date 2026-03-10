@@ -41,13 +41,16 @@ async def background_processing_loop():
             data_point = torch.tensor(embedding_list, dtype=torch.float32, device=env.engine.device)
             env.inject_data(input_ids, data_point)
 
-            # Run physics (This will now run the 100-step Biological Cycle)
+            # Decentralized, Asynchronous Agentic Loop
+            # Instead of a strict batch loop, allow continuous topological diffusion
+
+            # The "biological settle cycle" operates as an ongoing energy dissipation
             env.settle()
             
             valid_committees, extracted_text = env.action_evolution()
 
             if valid_committees is not None:
-                logger.info("Symbiogenesis Event Detected!")
+                logger.info("Macroscopic Coherence (Symbiogenesis) Reached!")
                 
                 # Expose the raw structural grammar to disk for Dark Matter Epistemology
                 try:
@@ -71,13 +74,16 @@ async def background_processing_loop():
                 except Exception as viz_err:
                     logger.warning(f"Could not generate plot: {viz_err}")
 
-            # Mark task done so the next chat message can be processed
+            # Allow the agent loop to unblock instantly
             embedding_queue.task_done()
 
         except Exception as e:
-            logger.error(f"Error in background processing loop: {e}")
+            logger.error(f"Error in background asynchronous loop: {e}")
             # MUST mark task done even on error, otherwise the queue freezes forever
             embedding_queue.task_done()
+
+        # Continuous passive cooling/diffusion phase between events
+        await asyncio.sleep(0.01)
 
 @app.post("/inject", status_code=status.HTTP_202_ACCEPTED)
 async def inject_embedding(data: EmbeddingData):

@@ -24,23 +24,73 @@ Ensure you have installed the required dependencies from the `requirements.txt` 
 pip install -r requirements.txt
 ```
 
-This includes standard scientific libraries like `numpy`, `scikit-learn`, `matplotlib`, and `networkx`.
+This includes standard scientific libraries like `numpy`, `scikit-learn`, `matplotlib`, and `streamlit` for the new mobile-responsive dashboard.
 
-### Execution, Demonstration & Visualization
+### Architecture
 
-To witness the network discover abstractions in real-time, run the standalone agent script:
+The system utilizes a 3-tier architecture:
+1. **Core Engine (`core/`):** The fully-vectorized continuous physics neural manifold.
+2. **Training Server (`train_server.py`):** A FastAPI backend that hosts the engine and manages data injection and asynchronous background processing loops.
+3. **Streamlit Dashboard (`dashboard.py`):** The primary user interface. A mobile-friendly web application for real-time telemetry, live configuration tuning, visual galleries, and semantic chat inference.
+
+### Usage & Execution
+
+#### 1. Start the Server
+First, run the FastAPI backend which houses the continuous physics engine:
 
 ```bash
-python run_agent.py
+python3 train_server.py
+```
+This binds to `127.0.0.1:8000` by default. It waits in the background for semantic embeddings (user data) to be injected.
+
+#### 2. Start the Mobile Dashboard
+Open a new terminal and start the Streamlit dashboard to interact with the engine:
+
+```bash
+streamlit run dashboard.py
+```
+The dashboard allows you to:
+- **Control Panel & Telemetry:** View benchmark outputs and trigger optimization scripts.
+- **Visualizations (Gallery):** View generated topology plots (e.g., `server_symbiogenesis_topology.png`, `thermodynamic_efficiency.png`).
+- **Config Tuning:** Tune physics hyperparameters (`config.py`) dynamically using mobile-friendly sliders.
+- **AI Inference Chat:** Inject string data into the engine via a chat UI, and wait for topological collapse and grammar extraction.
+
+#### 3. Local Mobile Testing (Tunneling)
+To access your locally running dashboard from your mobile device while developing, use the provided helper scripts:
+
+On Linux/Mac:
+```bash
+./run_mobile_tunnel.sh
 ```
 
-This execution environment initializes the continuous physics engine with 2 input nodes and 50 hidden nodes. It processes a continuous stream of noisy, structured data (`sklearn.datasets.make_moons`).
+On Windows:
+```cmd
+run_mobile_tunnel.bat
+```
 
-**What happens when you run this:**
-1. The engine observes the environment one single data point at a time.
-2. It settles to a thermodynamic equilibrium to explain the new data.
-3. The internal topology structurally evolves (weights grow, decay, or warp via wormholes).
-4. When stable "Committees" form, a *Symbiogenesis Event* logs the extracted "Ground Truth" grammar to the console.
-5. The execution script will save a visualization of the new physical topology as `symbiogenesis_topology.png`.
+This automatically starts Streamlit and opens a secure **Pinggy** tunnel. It will provide you with a temporary public URL and a QR code in your terminal, which you can scan with your phone.
 
-The visualization will feature nodes colored by thermodynamic heat (Blue = Cold/Stable, Red = Hot/High-Error). Standard edges are thin solid lines, while strong λ-connections are thick dashed lines, naturally pulling semantic clusters into tight bounding boxes.
+### Kubernetes Deployment (Cloud)
+
+The system is fully containerized and orchestration-ready for Kubernetes (e.g., GCP/AWS/EKS).
+
+1. Build your Docker images:
+```bash
+docker build -t thermodynamic-server:latest -f Dockerfile.server .
+docker build -t thermodynamic-dashboard:latest -f Dockerfile.dashboard .
+```
+
+2. Deploy the server and dashboard to Kubernetes:
+```bash
+kubectl apply -f k8s/train-server-deployment.yaml
+kubectl apply -f k8s/train-server-service.yaml
+kubectl apply -f k8s/dashboard-deployment.yaml
+kubectl apply -f k8s/dashboard-service.yaml
+```
+
+3. Access the Dashboard:
+The dashboard service is configured as a `LoadBalancer`. Find your external IP:
+```bash
+kubectl get services
+```
+Then visit `http://<EXTERNAL-IP>` in your browser.

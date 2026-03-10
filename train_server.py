@@ -49,6 +49,13 @@ async def background_processing_loop():
             if valid_committees is not None:
                 logger.info("Symbiogenesis Event Detected!")
                 
+                # Expose the raw structural grammar to disk for Dark Matter Epistemology
+                try:
+                    env.engine.export_latent_state("latent_state.npz")
+                    logger.info("Latent structural grammar exported to latent_state.npz")
+                except Exception as e:
+                    logger.warning(f"Failed to export latent grammar: {e}")
+
                 # Safely grab the text we stored during check_symbiogenesis
                 LATEST_GRAMMAR = extracted_text if extracted_text else "Committees formed but no grammar extracted."
 

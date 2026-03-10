@@ -442,6 +442,37 @@ class VectorizedEnergeticEngine:
         self.time = 0.0
 
     # ------------------------------------------------------------------
+    # Epistemological Export (Dark Matter Vectors)
+    # ------------------------------------------------------------------
+    def export_latent_state(self, filepath: str = "latent_state.npz"):
+        """
+        Exports the raw structural grammar (the 'dark matter') of the continuous
+        thermodynamic engine into a highly compressed, serialized artifact.
+
+        This moves the symmetric weight matrix (W), the node activations (s),
+        and the thermodynamic heat (internal_energy) to the CPU for interpretation
+        by the external Epistemological Dashboard.
+        """
+        # We only need the first batch sample's state for the topology
+        W_cpu = self.W.detach().cpu().numpy()
+        s_cpu = self.s[0].detach().cpu().numpy() if self.s.dim() == 2 else self.s.detach().cpu().numpy()
+        energy_cpu = self.internal_energy[0].detach().cpu().numpy() if self.internal_energy.dim() == 2 else self.internal_energy.detach().cpu().numpy()
+
+        # Optionally, grab the fisher_metric if it exists (temporal variance/plasticity dampening)
+        fisher_cpu = np.zeros_like(s_cpu)
+        if hasattr(self, 'fisher_metric'):
+            f_m = self.fisher_metric[0] if self.fisher_metric.dim() == 2 else self.fisher_metric
+            fisher_cpu = f_m.detach().cpu().numpy()
+
+        np.savez_compressed(
+            filepath,
+            W=W_cpu,
+            s=s_cpu,
+            internal_energy=energy_cpu,
+            fisher_metric=fisher_cpu
+        )
+
+    # ------------------------------------------------------------------
     # Diagnostics
     # ------------------------------------------------------------------
     def total_energy(self) -> float:

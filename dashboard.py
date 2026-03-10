@@ -215,172 +215,231 @@ with tab4:
                 st.markdown(msg)
                 st.session_state.chat_messages.append({"role": "assistant", "content": msg})
 
+import networkx as nx
+
 # --- TAB 5: Dark Matter & Latent Grammar ---
 with tab5:
-    st.header("Dark Matter Epistemological Engine")
-    st.markdown("This tab projects the exact, mathematically derived topological structures ('dark matter vectors') formed by the core physics engine into a human-readable format. These are the objective, energetic ground truths of the data.")
+    st.header("Interactive Epistemological Workbench")
+    st.markdown("This tab projects the exact, mathematically derived topological structures ('dark matter vectors') formed by the core physics engine into a human-readable 3D format.")
 
     latent_path = "latent_state.npz"
     if not os.path.exists(latent_path):
-        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab until a symbiogenesis event occurs.")
+        st.info(f"No latent state artifact found at `{latent_path}`. Run `mock_generator.py` or inject data in the Chat tab.")
     else:
-        # Load empirical data
         try:
             latent_data = np.load(latent_path)
-            W_matrix = latent_data['W']
-            s_vector = latent_data['s']
-            energy_vector = latent_data['internal_energy']
-            fisher_vector = latent_data['fisher_metric']
-            N_nodes = W_matrix.shape[0]
 
-            # --- Vector Projection UI ---
-            st.subheader("Latent Phase-Space Projection")
+            # Support both mock data format and engine export format
+            if 'embeddings' in latent_data:
+                # Mock format
+                embeddings = latent_data['embeddings']
+                adjacency = latent_data['adjacency']
+                energy_vector = latent_data['energy_level']
+                plasticity_vector = latent_data['plasticity']
+                decoherence_vector = latent_data['decoherence_rate']
+                cluster_labels = latent_data['cluster_labels']
+            else:
+                # Engine export format
+                adjacency = latent_data['W']
+                s_vector = latent_data['s']
+                energy_vector = latent_data['internal_energy']
+                plasticity_vector = latent_data['fisher_metric'] if 'fisher_metric' in latent_data else np.zeros_like(s_vector)
+                decoherence_vector = np.full_like(s_vector, 0.1) # default mock
+                # Extract feature embeddings from W matrix
+                embeddings = adjacency
+                cluster_labels = np.zeros(adjacency.shape[0])
 
-            # To project the 'embedding' of each node, we'll use its geometric row in W as its feature vector
-            # i.e., node i is described by how it connects to all other nodes.
-            # We use PCA for fast, linear deterministic reduction
-            pca = PCA(n_components=2)
-            reduced_w = pca.fit_transform(W_matrix)
+            N_nodes = embeddings.shape[0]
 
-            # Create a DataFrame for Plotly
+            # --- 3D Vector Projection UI ---
+            st.subheader("3D Latent Phase-Space Projection")
+
+            with st.spinner("Calculating PCA for 3D Phase Space..."):
+                pca = PCA(n_components=3)
+                reduced_emb = pca.fit_transform(embeddings)
+
             df_latent = pd.DataFrame({
                 'Node_ID': range(N_nodes),
-                'PCA_1': reduced_w[:, 0],
-                'PCA_2': reduced_w[:, 1],
-                'Activation (s)': s_vector,
-                'Heat (Energy)': energy_vector,
-                'Plasticity Dampening (Fisher)': fisher_vector,
-                # Node size based on how hot/active they are
-                'Size': np.clip(energy_vector, 0.1, 5.0) * 10
+                'PCA_1': reduced_emb[:, 0],
+                'PCA_2': reduced_emb[:, 1],
+                'PCA_3': reduced_emb[:, 2],
+                'Energy (Heat)': energy_vector,
+                'Plasticity': plasticity_vector,
+                'Decoherence': decoherence_vector,
+                'Cluster': cluster_labels.astype(str),
+                # Scale node sizes for better plotly visibility
+                'Size': np.clip(plasticity_vector, 0.1, 1.0) * 20
             })
 
-            fig_scatter = px.scatter(
+            fig_3d = px.scatter_3d(
                 df_latent,
-                x='PCA_1', y='PCA_2',
-                color='Heat (Energy)',
+                x='PCA_1', y='PCA_2', z='PCA_3',
+                color='Energy (Heat)',
                 size='Size',
-                hover_data=['Node_ID', 'Activation (s)', 'Plasticity Dampening (Fisher)'],
                 color_continuous_scale="Inferno",
-                title="PCA Projection of Node Connectivity (W) colored by Thermodynamic Heat"
+                hover_data=['Node_ID', 'Plasticity', 'Decoherence', 'Cluster'],
+                title="3D Projection of Sparse Embeddings (Colored by Thermodynamic Heat)"
             )
-            fig_scatter.update_layout(height=500)
-
-            # Use Streamlit events to capture clicks on the scatter plot
-            # In Streamlit < 1.35, clicking interactive plots natively requires third-party plugins (streamlit-plotly-events)
-            # Alternatively, we can use a selectbox to "Probe" a vector. We'll use a fast selectbox for reliability across mobile devices.
-            st.plotly_chart(fig_scatter, use_container_width=True)
+            fig_3d.update_layout(margin=dict(l=0, r=0, b=0, t=40), height=600)
+            st.plotly_chart(fig_3d, use_container_width=True)
 
             st.divider()
 
-            # --- Grammar Heatmaps ---
-            st.subheader("Structural Grammar Heatmap (W Matrix)")
-            st.markdown("Visualizing the raw, sparse λ-connections linking nodes.")
+            # --- Topological Network Graph (Adjacency Matrix) ---
+            st.subheader("Topological Network Map")
+            st.markdown("Graph representation of the Adjacency Matrix highlighting sparse 'Wormhole' connections.")
 
-            # Sub-sample or plot entirely based on N
-            # For massive N, we downsample visually to not crash mobile browsers
-            plot_N = min(N_nodes, 100)
-            fig_heat = go.Figure(data=go.Heatmap(
-                z=W_matrix[:plot_N, :plot_N],
-                x=list(range(plot_N)),
-                y=list(range(plot_N)),
-                colorscale='RdBu',
-                zmid=0
-            ))
-            fig_heat.update_layout(height=500, title=f"Weight Matrix Heatmap (First {plot_N}x{plot_N} nodes)")
-            st.plotly_chart(fig_heat, use_container_width=True)
+            with st.spinner("Calculating Fruchterman-Reingold Spring Layout..."):
+                # Sub-sample if graph is too large for webgl performance
+                plot_N = min(N_nodes, 150)
+                sub_adj = adjacency[:plot_N, :plot_N]
+
+                G = nx.from_numpy_array(sub_adj)
+                pos = nx.spring_layout(G, dim=2, seed=42)
+
+                edge_x = []
+                edge_y = []
+                edge_colors = []
+
+                wormhole_x = []
+                wormhole_y = []
+
+                # We categorize edges: weak/local vs strong/wormhole
+                for edge in G.edges(data=True):
+                    x0, y0 = pos[edge[0]]
+                    x1, y1 = pos[edge[1]]
+                    weight = edge[2]['weight']
+
+                    if weight > 1.2:  # Threshold for Wormholes
+                        wormhole_x.extend([x0, x1, None])
+                        wormhole_y.extend([y0, y1, None])
+                    elif weight > 0.1: # Threshold for normal edges
+                        edge_x.extend([x0, x1, None])
+                        edge_y.extend([y0, y1, None])
+
+                node_x = [pos[k][0] for k in G.nodes()]
+                node_y = [pos[k][1] for k in G.nodes()]
+
+                # Create Plotly traces
+                edge_trace = go.Scatter(
+                    x=edge_x, y=edge_y,
+                    line=dict(width=0.5, color='#888'),
+                    hoverinfo='none',
+                    mode='lines',
+                    name='Standard Edge'
+                )
+
+                wormhole_trace = go.Scatter(
+                    x=wormhole_x, y=wormhole_y,
+                    line=dict(width=2.5, color='#e000ff'), # Neon purple
+                    hoverinfo='none',
+                    mode='lines',
+                    name='Wormhole (λ-connection)'
+                )
+
+                node_trace = go.Scatter(
+                    x=node_x, y=node_y,
+                    mode='markers',
+                    hoverinfo='text',
+                    marker=dict(
+                        showscale=True,
+                        colorscale='Inferno',
+                        color=energy_vector[:plot_N],
+                        size=10,
+                        colorbar=dict(thickness=15, title='Heat', xanchor='left', titleside='right')
+                    ),
+                    name='Nodes'
+                )
+
+                node_text = [f"Node {k}<br>Energy: {energy_vector[k]:.2f}<br>Plast: {plasticity_vector[k]:.2f}" for k in G.nodes()]
+                node_trace.text = node_text
+
+                fig_graph = go.Figure(data=[edge_trace, wormhole_trace, node_trace],
+                             layout=go.Layout(
+                                title='Thermodynamic Connectivity Map',
+                                showlegend=True,
+                                hovermode='closest',
+                                margin=dict(b=20,l=5,r=5,t=40),
+                                xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+                                yaxis=dict(showgrid=False, zeroline=False, showticklabels=False))
+                             )
+                fig_graph.update_layout(height=500)
+                st.plotly_chart(fig_graph, use_container_width=True)
 
             st.divider()
 
-            # --- Interactive Probing & Decoding Translation Layer ---
-            st.subheader("Interactive Probing & Vector Decoding")
-            st.markdown("Select a node from the phase space to translate its numerical properties into semantic meaning.")
+            # --- Phase 7: Interactive Decoding Loop ---
+            st.subheader("Semantic Translator & Agentic Synthesis")
 
-            selected_node = st.selectbox("Probe Latent Node ID", options=range(N_nodes))
+            selected_node = st.selectbox("Select Node ID for Epistemological Decoding", options=range(N_nodes))
 
             if selected_node is not None:
                 n_idx = selected_node
                 n_energy = energy_vector[n_idx]
-                n_act = s_vector[n_idx]
-                n_fisher = fisher_vector[n_idx]
-                n_degree = np.sum(np.abs(W_matrix[n_idx]))
+                n_plast = plasticity_vector[n_idx]
+                n_deco = decoherence_vector[n_idx]
+                n_cluster = cluster_labels[n_idx]
+                n_degree = np.sum(np.abs(adjacency[n_idx]))
 
-                # --- The Vector Decoder ---
-                def decode_vector_to_grammar(idx, energy, act, fisher, degree):
-                    prompt_parts = [f"Node {idx} exhibits:"]
-
-                    if energy > 5.0:
-                        prompt_parts.append(f"- High local energy ({energy:.2f}), indicating volatile predictive error and active searching.")
+                def decode_structural_grammar(energy, plast, deco, degree):
+                    prompt_parts = []
+                    # Energy & Plasticity logic
+                    if energy > 0.8 and plast > 0.8:
+                        prompt_parts.append(f"- Highly volatile, hyper-plastic conceptual region (Energy: {energy:.2f}, Plast: {plast:.2f}). Rapid resonance occurring.")
+                    elif energy < 0.2 and degree > 10.0:
+                        prompt_parts.append(f"- Crystallized, low-energy topological memory (Energy: {energy:.2f}, Degree: {degree:.2f}). Foundational knowledge structure.")
                     else:
-                        prompt_parts.append(f"- Low local energy ({energy:.2f}), indicating a cold, highly stable, and crystallized topological memory.")
+                        prompt_parts.append(f"- Transitory thermal state (Energy: {energy:.2f}, Plast: {plast:.2f}). Contextually ambiguous.")
 
-                    if abs(act) > 0.8:
-                        prompt_parts.append(f"- Extreme activation phase ({act:.2f}), dominating the current semantic context.")
+                    # Decoherence logic
+                    if deco > 0.3:
+                        prompt_parts.append(f"- High decoherence rate ({deco:.2f}). The structure is rapidly collapsing into classical determinism.")
                     else:
-                        prompt_parts.append(f"- Mild/Neutral activation phase ({act:.2f}), representing a latent/background concept.")
-
-                    if fisher < 0.1:
-                        prompt_parts.append(f"- Low temporal variance ({fisher:.4f}), meaning it is strongly rigid and resistant to plasticity decay.")
-                    else:
-                        prompt_parts.append(f"- High temporal variance ({fisher:.4f}), meaning its connections are highly fluid and actively warping.")
-
-                    if degree > 10.0:
-                        prompt_parts.append(f"- Massive geometric weight mass ({degree:.2f}), making it a gravitational hub in the structural grammar.")
-                    else:
-                        prompt_parts.append(f"- Sparse/Low geometric weight mass ({degree:.2f}), operating as an isolated peripheral node.")
+                        prompt_parts.append(f"- Quantum-like superposition ({deco:.2f}). The concept maintains broad semantic entanglement.")
 
                     return "\n".join(prompt_parts)
 
-                decoded_text = decode_vector_to_grammar(n_idx, n_energy, n_act, n_fisher, n_degree)
+                decoded_text = decode_structural_grammar(n_energy, n_plast, n_deco, n_degree)
 
-                with st.expander(f"Decoded Empirical Ground Truth (Node {n_idx})", expanded=True):
-                    st.code(decoded_text, language="text")
+                st.markdown(f"**Empirical Ground Truth for Node {n_idx} (Cluster {n_cluster}):**")
+                st.code(decoded_text, language="text")
 
-                st.divider()
+                with st.expander("Agentic Knowledge Synthesis", expanded=True):
+                    st.markdown("Feed this empirical truth to the LLM Agent to deduce a non-trivial scientific hypothesis.")
 
-                # --- Synthesizing Nontrivial Knowledge (Agentic Loop) ---
-                st.subheader("Synthesize Knowledge")
-                st.markdown("Feed this decoded structural grammar into the Epistemological Synthesizer (LLM) to generate a novel scientific hypothesis.")
+                    if st.button("Synthesize Output", type="primary"):
+                        with st.spinner("Synthesizing Epistemological Data..."):
+                            # Lazy load generative model
+                            @st.cache_resource
+                            def get_generator():
+                                from transformers import pipeline
+                                import torch
+                                device = 0 if torch.cuda.is_available() else -1
+                                return pipeline(
+                                    "text-generation",
+                                    model="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+                                    torch_dtype=torch.float16 if device == 0 else torch.float32,
+                                    device=device
+                                )
 
-                if st.button("Generate Hypothesis", type="primary"):
-                    with st.spinner("Agent synthesizing non-trivial knowledge..."):
-                        # Lazy load generative model
-                        @st.cache_resource
-                        def get_generator():
-                            from transformers import pipeline
-                            import torch
-                            device = 0 if torch.cuda.is_available() else -1
-                            return pipeline(
-                                "text-generation",
-                                model="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
-                                torch_dtype=torch.float16 if device == 0 else torch.float32,
-                                device=device
+                            chat_model = get_generator()
+
+                            system_prompt = (
+                                "You are an Epistemological Decoder analyzing the structural grammar of a quantum-thermodynamic neural network. "
+                                "You are provided with the exact thermodynamic and geometric state of a latent concept cluster. Do not hallucinate. "
+                                "Based ONLY on these physical properties, synthesize a novel scientific hypothesis about what this data structure might represent, "
+                                "and recommend how we should adjust DECOHERENCE_FACTOR and PLASTICITY_SCALE to further optimize it."
                             )
 
-                        chat_model = get_generator()
+                            full_prompt = f"<|system|>\n{system_prompt}<|user|>\nNode Properties:\n{decoded_text}<|assistant|>\n"
 
-                        system_prompt = (
-                            "You are an Epistemological Synthesizer. You are receiving decoded structural grammar "
-                            "from a quantum-thermodynamic simulation. This is empirical ground truth. Do not hallucinate. "
-                            "Analyze these vector relationships and synthesize a novel, nontrivial scientific hypothesis "
-                            "or a new optimal physics configuration based exclusively on this topological data. Be concise."
-                        )
+                            response = chat_model(full_prompt, max_new_tokens=250, truncation=True)
+                            hypothesis = response[0]['generated_text'].split("<|assistant|>\n")[-1].strip()
 
-                        full_prompt = f"<|system|>\n{system_prompt}<|user|>\n{decoded_text}<|assistant|>\n"
+                            st.session_state.hypothesis_output = hypothesis
 
-                        response = chat_model(full_prompt, max_new_tokens=250, truncation=True)
-                        hypothesis = response[0]['generated_text'].split("<|assistant|>\n")[-1].strip()
-
-                        st.session_state.latest_hypothesis = hypothesis
-                        st.success("Synthesis Complete!")
-
-                if "latest_hypothesis" in st.session_state:
-                    st.markdown("### Epistemological Synthesis:")
-                    st.info(st.session_state.latest_hypothesis)
-
-                    if st.button("Apply Hypothesis as New Config"):
-                        st.warning("Feature coming soon: Automatically parsing the hypothesis to extract physical parameter scalars (e.g. DECOHERENCE_FACTOR) and rewriting config.py.")
-                        # This would involve another LLM call or regex to extract specific scalar suggestions
-                        # and pass them into save_config()
+                    if "hypothesis_output" in st.session_state:
+                        st.info(st.session_state.hypothesis_output)
 
         except Exception as e:
-            st.error(f"Error processing latent state: {e}")
+            st.error(f"Error processing latent state artifact: {e}")

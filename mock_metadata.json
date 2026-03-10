@@ -1,0 +1,6 @@
+{
+    "n_nodes": 100,
+    "embed_dim": 256,
+    "n_clusters": 4,
+    "wormhole_edges": 60
+}

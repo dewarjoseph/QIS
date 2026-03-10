@@ -23,10 +23,17 @@ class MockTensor:
     def __iadd__(self, other): return self
     def __pow__(self, other): return MockTensor(name=f"({self._name} ** {other})")
     def __neg__(self): return MockTensor(name=f"-{self._name}")
+    def neg(self): return MockTensor(name=f"{self._name}.neg()")
     def __gt__(self, other): return MockTensor(name=f"({self._name} > {other})")
     def __lt__(self, other): return MockTensor(name=f"({self._name} < {other})")
 
     def float(self): return self
+
+    def clamp_(self, *args, **kwargs): return self
+    def square(self): return MockTensor(name=f"{self._name}.square()")
+    def mul_(self, *args, **kwargs): return self
+    def add_(self, *args, **kwargs): return self
+    def div_(self, *args, **kwargs): return self
 
     def unsqueeze(self, dim):
         global total_unsqueeze_calls

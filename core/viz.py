@@ -38,32 +38,33 @@ def fruchterman_reingold_layout(W: torch.Tensor, iterations: int = 50, optimal_d
     pos_u0 = pos.unsqueeze(0) # (1, N, 2)
 
     for _ in range(iterations):
-        # Calculate pairwise differences and distances using hoisted views
+        # Calculate pairwise differences and distances
         diff = pos_u1 - pos_u0  # (N, N, 2)
         dist = torch.norm(diff, dim=-1, keepdim=True)  # (N, N, 1)
 
         # Avoid division by zero
-        dist = torch.clamp(dist, min=1e-5)
+        dist.clamp_(min=1e-5)
 
         # Repulsive forces (Coulomb-like)
         # f_r = (optimal_distance^2 / dist) * (diff / dist) = diff * (optimal_distance^2 / dist^2)
-        repulsive_force = diff * (opt_dist_sq / (dist * dist))
+        dist_sq = dist.square()
+        repulsive_force = diff * (opt_dist_sq / dist_sq)
         # Diagonal is self-repulsion (set to 0)
-        repulsive_force = repulsive_force * self_repulsion_mask
+        repulsive_force.mul_(self_repulsion_mask)
         force = torch.sum(repulsive_force, dim=1)  # (N, 2)
 
         # Attractive forces (Hooke-like along edges)
         # f_a = (dist^2 / optimal_distance) * (-diff / dist) = -diff * (dist / optimal_distance)
-        attractive_force = -diff * (dist / optimal_distance) * attractive_weights
-        force += torch.sum(attractive_force, dim=1)  # (N, 2)
+        attractive_force = diff.neg() * (dist / optimal_distance) * attractive_weights
+        force.add_(torch.sum(attractive_force, dim=1))  # (N, 2)
 
         # Limit displacement by temperature and apply
         force_mag = torch.norm(force, dim=-1, keepdim=True)
-        force_mag = torch.clamp(force_mag, min=1e-5)
-        displacement = force * torch.clamp(force_mag, max=t) / force_mag
+        force_mag.clamp_(min=1e-5)
+        displacement = force.mul_(torch.clamp(force_mag, max=t).div_(force_mag))
 
         # Update in-place to keep views valid
-        pos += displacement
+        pos.add_(displacement)
 
         # Cool down
         t -= dt

@@ -55,7 +55,7 @@ async def background_processing_loop():
 
                 # Optional: generate visualization
                 try:
-                    committees_list = [c.tolist() for c in valid_committees]
+                    committees_list = [c if isinstance(c, list) else c.tolist() if hasattr(c, 'tolist') else list(c) for c in valid_committees]
                     plot_network_topology(
                         W=env.engine.W,
                         internal_energy=env.engine.internal_energy,

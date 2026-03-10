@@ -42,13 +42,19 @@ def main():
     print(f"\n{Colors.HEADER}{Colors.BOLD}======================================================={Colors.ENDC}")
     print(f"{Colors.HEADER}{Colors.BOLD}   THERMODYNAMIC AI CHAT TERMINAL INITIALIZED{Colors.ENDC}")
     print(f"{Colors.OKCYAN}   Type your messages. The matrix will absorb them.{Colors.ENDC}")
-    print(f"{Colors.OKCYAN}   Type 'exit' or 'quit' to stop.{Colors.ENDC}")
+    print(f"{Colors.OKCYAN}   Type 'exit', 'quit', or press Ctrl+C to stop.{Colors.ENDC}")
     print(f"{Colors.HEADER}{Colors.BOLD}======================================================={Colors.ENDC}\n")
 
     while True:
         # Get user input
-        user_text = input(f"{Colors.OKGREEN}{Colors.BOLD}You:{Colors.ENDC} ")
+        try:
+            user_text = input(f"{Colors.OKGREEN}{Colors.BOLD}You:{Colors.ENDC} ")
+        except (KeyboardInterrupt, EOFError):
+            print(f"\n{Colors.WARNING}[Connection Terminated. The matrix slumbers.]{Colors.ENDC}")
+            break
+
         if user_text.lower() in ['exit', 'quit']:
+            print(f"{Colors.WARNING}[Connection Terminated. The matrix slumbers.]{Colors.ENDC}")
             break
         if not user_text.strip():
             continue
@@ -89,13 +95,22 @@ def main():
                         response = chat_pipeline(prompt, max_new_tokens=150, truncation=True)
                         clean_response = response[0]['generated_text'].split("<|assistant|>\n")[-1]
 
-                        print(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} {clean_response}\n")
+                        print(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} ", end="")
+                        for char in clean_response:
+                            sys.stdout.write(char)
+                            sys.stdout.flush()
+                            time.sleep(0.015)  # Slight delay for typing effect
+                        print("\n")
                         grammar_found = True
                         break
             except requests.exceptions.ConnectionError:
                 pass
 
-            time.sleep(0.1)
+            try:
+                time.sleep(0.1)
+            except KeyboardInterrupt:
+                print(f"\n{Colors.WARNING}[Polling Terminated. The matrix slumbers.]{Colors.ENDC}")
+                return
         
         if not grammar_found:
             sys.stdout.write(f"\r\033[K")

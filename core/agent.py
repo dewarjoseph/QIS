@@ -288,54 +288,91 @@ def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
     return lines
 
 
-class ActiveInferenceEnvironment:
-    def __init__(self, engine: VectorizedEnergeticEngine):
-        self.engine = engine
-        self.input_ids = None
-        self.current_data = None
+from core.engine import PredictiveEnergeticEngine
 
-    def inject_data(self, input_ids, data):
-        self.input_ids = input_ids
-        self.current_data = data
-        self.engine.clamp_nodes(self.input_ids, self.current_data)
+class QISAgent:
+    """
+    Sovereign AI Agent operating over the Predictive Energetic Engine.
+    Handles data ingestion, boundary masking, continuous training, and symbiogenesis extraction.
+    """
+    def __init__(self, input_dim: int, output_dim: int = 0):
+        self.input_dim = input_dim
+        self.output_dim = output_dim
+        self.engine = PredictiveEnergeticEngine(config.TOPOLOGY_SIZE, device=config.DEVICE)
 
-    def settle(self):
+        # Map physical input/output dimensions to specific node indices in the topology
+        self.input_indices = torch.arange(0, input_dim, device=config.DEVICE)
+        if output_dim > 0:
+            self.output_indices = torch.arange(config.TOPOLOGY_SIZE - output_dim, config.TOPOLOGY_SIZE, device=config.DEVICE)
+        else:
+            self.output_indices = torch.tensor([], dtype=torch.long, device=config.DEVICE)
+
+        self.latest_grammar = None
+
+    def perceive_and_adapt(self, x_data: torch.Tensor | np.ndarray, y_data: torch.Tensor | np.ndarray = None):
         """
-        Biological Settle Cycle:
-        - 20 steps of thermal noise to disrupt old habits.
-        - 80 steps of freezing to lock in the new abstraction.
+        Continuously streams data into the topology.
+        If y_data is provided, it clamps the output nodes (Supervised Mode).
+        If y_data is None, it runs in Unsupervised Generative Mode.
         """
-        # Precompute absolute weight sums as W does not evolve during settling
-        W_abs_sum = torch.sum(torch.abs(self.engine.W), dim=1)
+        if not isinstance(x_data, torch.Tensor):
+            x_tensor = torch.tensor(x_data, dtype=torch.float32, device=config.DEVICE)
+        else:
+            x_tensor = x_data.to(config.DEVICE)
 
-        # THE KICK
-        for _ in range(20):
-            self.engine.step(inject_thermal_noise=True, epsilon=0.1, W_abs_sum=W_abs_sum)
-            if self.input_ids is not None:
-                self.engine.velocities[:, self.input_ids] = 0.0
-                self.engine.clamp_nodes(self.input_ids, self.current_data)
+        # Ensure 1D representation for engine injection
+        if x_tensor.dim() == 2 and x_tensor.shape[0] == 1:
+            x_tensor = x_tensor.squeeze(0)
 
-        # THE FREEZE
-        s_history = []
-        for _ in range(80):
-            self.engine.step(inject_thermal_noise=False, epsilon=0.1, W_abs_sum=W_abs_sum)
-            if self.input_ids is not None:
-                self.engine.velocities[:, self.input_ids] = 0.0
-                self.engine.clamp_nodes(self.input_ids, self.current_data)
-            s_history.append(self.engine.s.clone())
+        # Build boundary mask
+        mask = torch.zeros(config.TOPOLOGY_SIZE, dtype=torch.bool, device=config.DEVICE)
+        mask[self.input_indices] = True
 
-        # If running in batch, calculate mean variance across the batch
-        # s_history is list of (batch_size, N)
-        fisher_diagonal = torch.var(torch.stack(s_history), dim=0) # (batch_size, N) if batched
-        if fisher_diagonal.dim() == 2:
-            fisher_diagonal = fisher_diagonal.mean(dim=0)
-        self.engine.fisher_metric = fisher_diagonal  # Store for topology evolution
+        # Build boundary values
+        inputs = torch.zeros(config.TOPOLOGY_SIZE, dtype=torch.float32, device=config.DEVICE)
 
-        logger.info(f"System settled. Total entropy: {self.engine.total_entropy():.4f}")
+        # Guard against mismatch dimension
+        limit = min(len(self.input_indices), len(x_tensor))
+        inputs[self.input_indices[:limit]] = x_tensor[:limit]
 
-    def action_evolution(self):
-        self.engine.evolve_topology()
+        # Clamp outputs if training
+        if y_data is not None and len(self.output_indices) > 0:
+            if not isinstance(y_data, torch.Tensor):
+                y_tensor = torch.tensor(y_data, dtype=torch.float32, device=config.DEVICE)
+            else:
+                y_tensor = y_data.to(config.DEVICE)
+            mask[self.output_indices] = True
+            inputs[self.output_indices] = y_tensor
+
+        # 1. Continuous Inference (Minimize Prediction Error)
+        for _ in range(config.INFERENCE_STEPS):
+            heat = self.engine.step_inference(inputs, mask, dt=config.DT_INFERENCE)
+
+        # 2. Thermodynamic Plasticity (Update Weights)
+        plasticity_shift = self.engine.step_plasticity(lr=config.PLASTICITY_SCALE, decay=config.THERMAL_DECAY)
+
+        # 3. Check for structural grammar collapse
         return self.check_symbiogenesis()
+
+    def predict(self, x_data: np.ndarray):
+        """
+        Clamps inputs and allows the network to settle, reading the output nodes.
+        """
+        x_tensor = torch.tensor(x_data, dtype=torch.float32, device=config.DEVICE)
+
+        mask = torch.zeros(config.TOPOLOGY_SIZE, dtype=torch.bool, device=config.DEVICE)
+        mask[self.input_indices] = True
+
+        inputs = torch.zeros(config.TOPOLOGY_SIZE, dtype=torch.float32, device=config.DEVICE)
+        inputs[self.input_indices] = x_tensor
+
+        # Settle the network
+        for _ in range(config.INFERENCE_STEPS):
+            self.engine.step_inference(inputs, mask, dt=config.DT_INFERENCE)
+
+        # Read the output nodes
+        outputs = self.engine.state[self.output_indices].detach().cpu().numpy()
+        return outputs
 
     def check_symbiogenesis(self):
         # GOD MODE THRESHOLDS: Guarantee an extraction
@@ -345,25 +382,40 @@ class ActiveInferenceEnvironment:
 
         committees = _find_committees(
             self.engine.W,
-            self.engine.internal_energy,
+            self.engine.error.abs(), # Heat is now defined as prediction error
             cold_threshold=COLD_THRESHOLD,
             edge_threshold=STRONG_EDGE_THRESHOLD
         )
 
         valid_committees = []
         committee_stats = []
-        rho_s = _rho(self.engine.s)
+
+        # We define state and internal_energy here mapped from the new Predictive engine
+        rho_s = _rho(self.engine.state)
+        # Handle batch dim correctly to avoid tensor shape mismatch in var
+        if rho_s.dim() == 1:
+            rho_s = rho_s.unsqueeze(0)
+            engine_state = self.engine.state.unsqueeze(0)
+            engine_energy = self.engine.error.abs().unsqueeze(0)
+        else:
+            engine_state = self.engine.state
+            engine_energy = self.engine.error.abs()
 
         for c_nodes in committees:
             c_indices = torch.tensor(c_nodes, dtype=torch.long, device=self.engine.device)
-            if self.engine.s.dim() == 2:
-                pre_activation_states = self.engine.s[:, c_indices]
+            if engine_state.dim() == 2:
+                pre_activation_states = engine_state[:, c_indices]
                 rho_c = rho_s[:, c_indices].mean(dim=0)
             else:
-                pre_activation_states = self.engine.s[c_indices]
+                pre_activation_states = engine_state[c_indices]
                 rho_c = rho_s[c_indices]
 
-            state_variance = torch.var(pre_activation_states, unbiased=False).item()
+            # Use unbiased=False (pop var) to avoid NaN on dim 0 size 1
+            if pre_activation_states.shape[0] > 1:
+                state_variance = torch.var(pre_activation_states, unbiased=False).item()
+            else:
+                # If only batch_size 1, calculate variance across the cluster nodes
+                state_variance = torch.var(pre_activation_states[0], unbiased=False).item()
 
             if state_variance >= VARIANCE_THRESHOLD:
                 continue
@@ -380,7 +432,7 @@ class ActiveInferenceEnvironment:
             rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
 
             # Avoid single item() calls in loop, compute total energy here
-            energy_1d = self.engine.internal_energy[0] if self.engine.internal_energy.dim() == 2 else self.engine.internal_energy
+            energy_1d = engine_energy[0] if engine_energy.dim() == 2 else engine_energy
 
             structural_energy = 0.5 * torch.dot(rho_c, torch.matmul(w_subgraph, rho_c))
             internal_energy_sum = torch.sum(energy_1d[c_indices])
@@ -397,7 +449,7 @@ class ActiveInferenceEnvironment:
             })
 
         if not valid_committees:
-            return None
+            return None, None
 
         # Extract Grammar (Ground Truth)
         greek_alphabet = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta']
@@ -454,4 +506,4 @@ class ActiveInferenceEnvironment:
         
         # We attach the extracted text dynamically to be caught by train_server.py
         self.latest_grammar = extracted_text 
-        return valid_committees
+        return valid_committees, extracted_text

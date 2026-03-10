@@ -8,16 +8,17 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from core.viz import plot_network_topology
+from core.agent import QISAgent
+import config
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Thermodynamic Core Physics Engine")
+app = FastAPI(title="Predictive Coding Core Engine")
 
 # Global Variables
 LATEST_GRAMMAR: Optional[str] = None
-engine = None
-env = None
+agent = None
 embedding_queue = asyncio.Queue()
 
 # Pydantic models
@@ -26,52 +27,64 @@ class EmbeddingData(BaseModel):
 
 @app.on_event("startup")
 async def background_processing_loop():
-    global LATEST_GRAMMAR
+    global LATEST_GRAMMAR, agent
     logger.info("Background processing loop started.")
+
+    # Initialize the sovereign QISAgent with Predictive Coding
     n_input = 384
-    input_ids = np.arange(0, n_input)
+    # Ensure TOPOLOGY_SIZE is large enough for the inputs
+    if config.TOPOLOGY_SIZE < n_input:
+        config.TOPOLOGY_SIZE = n_input + 100
+
+    agent = QISAgent(input_dim=n_input, output_dim=0)
+    logger.info(f"Agent initialized with Topology Size: {config.TOPOLOGY_SIZE}")
 
     while True:
         try:
             # Wait for next embedding to arrive
             embedding_list = await embedding_queue.get()
-            logger.info("Processing new embedding...")
+            logger.info("Processing new embedding injection...")
 
-            # Convert to tensor and inject
-            data_point = torch.tensor(embedding_list, dtype=torch.float32, device=env.engine.device)
-            env.inject_data(input_ids, data_point)
-
-            # Run physics (This will now run the 100-step Biological Cycle)
-            env.settle()
-            
-            # CORRECTED: It only returns valid_committees or None
-            valid_committees = env.action_evolution()
+            # Decentralized, Asynchronous Agentic Loop
+            # The agent perceives the incoming environmental data, calculates local prediction error,
+            # diffuses energy across the topology, and immediately applies Thermodynamic Plasticity.
+            valid_committees, extracted_text = agent.perceive_and_adapt(embedding_list)
 
             if valid_committees is not None:
-                logger.info("Symbiogenesis Event Detected!")
+                logger.info("Macroscopic Coherence (Symbiogenesis) Reached!")
                 
+                # Expose the raw structural grammar to disk for Dark Matter Epistemology
+                try:
+                    agent.engine.export_latent_state("latent_state.npz")
+                    logger.info("Latent structural grammar exported to latent_state.npz")
+                except Exception as e:
+                    logger.warning(f"Failed to export latent grammar: {e}")
+
                 # Safely grab the text we stored during check_symbiogenesis
-                LATEST_GRAMMAR = getattr(env, 'latest_grammar', "Committees formed but no grammar extracted.")
+                LATEST_GRAMMAR = extracted_text if extracted_text else "Committees formed but no grammar extracted."
 
                 # Optional: generate visualization
                 try:
                     committees_list = [c if isinstance(c, list) else c.tolist() if hasattr(c, 'tolist') else list(c) for c in valid_committees]
                     plot_network_topology(
-                        W=env.engine.W,
-                        internal_energy=env.engine.internal_energy,
+                        W=agent.engine.W,
+                        internal_energy=agent.engine.error.abs(), # Heat mapping
                         committees=committees_list,
                         filename="server_symbiogenesis_topology.png"
                     )
                 except Exception as viz_err:
                     logger.warning(f"Could not generate plot: {viz_err}")
 
-            # Mark task done so the next chat message can be processed
+            # Allow the agent loop to unblock instantly
             embedding_queue.task_done()
 
         except Exception as e:
-            logger.error(f"Error in background processing loop: {e}")
+            logger.error(f"Error in background asynchronous loop: {e}")
             # MUST mark task done even on error, otherwise the queue freezes forever
             embedding_queue.task_done()
+
+        # Continuous passive cooling/diffusion phase between events
+        await asyncio.sleep(0.01)
 
 @app.post("/inject", status_code=status.HTTP_202_ACCEPTED)
 async def inject_embedding(data: EmbeddingData):

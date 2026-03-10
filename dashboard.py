@@ -1,0 +1,448 @@
+import streamlit as st
+import os
+import re
+import subprocess
+import requests
+import time
+from PIL import Image
+
+st.set_page_config(page_title="QIS Dashboard", layout="wide", initial_sidebar_state="expanded")
+
+SERVER_URL = os.getenv("SERVER_URL", "http://127.0.0.1:8000")
+
+# ---------------------------------------------------------
+# Helper Functions for Config Tuning
+# ---------------------------------------------------------
+def read_config():
+    config_vals = {
+        "DECOHERENCE_FACTOR": 0.1,
+        "PLASTICITY_SCALE": 0.5,
+        "THERMAL_COOLING": 0.05,
+        "CONNECTION_GROWTH": 0.02,
+        "CONNECTION_DECAY": 0.005,
+        "DT": 0.05
+    }
+    try:
+        with open("config.py", "r") as f:
+            content = f.read()
+            for key in config_vals.keys():
+                match = re.search(rf"^{key}\s*=\s*([0-9.]+)", content, re.MULTILINE)
+                if match:
+                    config_vals[key] = float(match.group(1))
+    except FileNotFoundError:
+        pass
+    return config_vals
+
+def save_config(new_vals):
+    try:
+        with open("config.py", "r") as f:
+            lines = f.readlines()
+
+        with open("config.py", "w") as f:
+            for line in lines:
+                matched = False
+                for key, val in new_vals.items():
+                    if line.startswith(f"{key} =") or line.startswith(f"{key}="):
+                        # Keep the comment if it exists
+                        parts = line.split("#", 1)
+                        comment = f" #{parts[1]}" if len(parts) > 1 else "\n"
+                        f.write(f"{key} = {val}{comment}")
+                        matched = True
+                        break
+                if not matched:
+                    f.write(line)
+        return True
+    except Exception as e:
+        st.error(f"Failed to save config: {e}")
+        return False
+
+# ---------------------------------------------------------
+# UI Layout
+# ---------------------------------------------------------
+import numpy as np
+import pandas as pd
+from sklearn.decomposition import PCA
+import plotly.express as px
+import plotly.graph_objects as go
+
+st.title("Thermodynamic AI Dashboard")
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Control Panel & Telemetry", "Visualizations (Gallery)", "Config Tuning", "AI Inference Chat", "Dark Matter & Latent Grammar"])
+
+# --- TAB 1: Control Panel & Telemetry ---
+with tab1:
+    st.header("System Controls")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("Start Auto-Optimizer", use_container_width=True):
+            with st.spinner("Starting auto_optimizer.py..."):
+                subprocess.Popen(["python3", "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            st.success("Auto-Optimizer triggered in the background!")
+
+    with col2:
+        if st.button("Start Train Server", use_container_width=True):
+            with st.spinner("Starting train_server.py..."):
+                subprocess.Popen(["python3", "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            st.success("Train Server started in the background!")
+
+    st.divider()
+
+    st.header("Telemetry & Benchmarks")
+    col_b1, col_b2 = st.columns(2)
+
+    with col_b1:
+        st.subheader("Baseline Benchmark")
+        try:
+            with open("baseline_benchmark.txt", "r") as f:
+                st.code(f.read(), language="text")
+        except FileNotFoundError:
+            st.info("baseline_benchmark.txt not found.")
+
+    with col_b2:
+        st.subheader("Optimized Benchmark")
+        try:
+            with open("optimized_benchmark.txt", "r") as f:
+                st.code(f.read(), language="text")
+        except FileNotFoundError:
+            st.info("optimized_benchmark.txt not found.")
+
+# --- TAB 2: Visualizations (Gallery) ---
+with tab2:
+    st.header("Topology Gallery")
+
+    images_to_show = [
+        "server_symbiogenesis_topology.png",
+        "symbiogenesis_topology.png",
+        "optimization_landscape.png",
+        "thermodynamic_efficiency.png",
+        "tuning_landscape.png"
+    ]
+
+    found_images = [img for img in images_to_show if os.path.exists(img)]
+
+    if not found_images:
+        st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
+    else:
+        for img_path in found_images:
+            st.subheader(img_path)
+            st.image(Image.open(img_path), use_container_width=True)
+
+# --- TAB 3: Config Tuning ---
+with tab3:
+    st.header("Physics Hyperparameters")
+
+    current_config = read_config()
+
+    with st.form("config_tuning_form"):
+        st.markdown("Adjust the engine parameters below. These will overwrite `config.py`.")
+
+        new_dec = st.slider("Decoherence Factor", min_value=0.0, max_value=1.0, value=current_config.get("DECOHERENCE_FACTOR", 0.1), step=0.01)
+        new_plast = st.slider("Plasticity Scale", min_value=0.0, max_value=1.0, value=current_config.get("PLASTICITY_SCALE", 0.5), step=0.01)
+        new_thermal = st.slider("Thermal Cooling", min_value=0.0, max_value=1.0, value=current_config.get("THERMAL_COOLING", 0.05), step=0.01)
+        new_growth = st.slider("Connection Growth", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_GROWTH", 0.02), step=0.001)
+        new_decay = st.slider("Connection Decay", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_DECAY", 0.005), step=0.001)
+
+        submitted = st.form_submit_button("Save Config")
+        if submitted:
+            updated_vals = {
+                "DECOHERENCE_FACTOR": new_dec,
+                "PLASTICITY_SCALE": new_plast,
+                "THERMAL_COOLING": new_thermal,
+                "CONNECTION_GROWTH": new_growth,
+                "CONNECTION_DECAY": new_decay
+            }
+            if save_config(updated_vals):
+                st.success("Config saved successfully! New server runs will use these parameters.")
+
+# --- TAB 4: AI Inference Chat ---
+with tab4:
+    st.header("Matrix Interface")
+
+    # Initialize chat history
+    if "chat_messages" not in st.session_state:
+        st.session_state.chat_messages = []
+
+    # Lazy load embedder for the chat to save memory if not used
+    @st.cache_resource
+    def get_embedder():
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer('all-MiniLM-L6-v2')
+
+    # Display chat history
+    for message in st.session_state.chat_messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    if prompt := st.chat_input("Inject data into the thermodynamic engine..."):
+        # Display user message
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        st.session_state.chat_messages.append({"role": "user", "content": prompt})
+
+        embedder = get_embedder()
+        embedding = embedder.encode(prompt).tolist()
+
+        try:
+            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding})
+        except requests.exceptions.ConnectionError:
+            st.error("Cannot connect to train_server. Please start the Train Server from the Control Panel.")
+            st.stop()
+
+        with st.spinner("Matrix absorbing data..."):
+            grammar_found = False
+            grammar_text = ""
+            for _ in range(45):
+                try:
+                    resp = requests.get(f"{SERVER_URL}/grammar")
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if data and data.get("grammar"):
+                            grammar_text = data["grammar"]
+                            grammar_found = True
+                            break
+                except requests.exceptions.ConnectionError:
+                    pass
+                time.sleep(0.1)
+
+        with st.chat_message("assistant"):
+            if grammar_found:
+                st.warning(f"**SYMBIOGENESIS DETECTED:**\n\n{grammar_text}")
+                msg = f"**Symbiogenesis:**\n{grammar_text}\n\nThe system has reached thermodynamic equilibrium and formed new macroscopic structures based on your input."
+                st.session_state.chat_messages.append({"role": "assistant", "content": msg})
+            else:
+                msg = "Data absorbed into the heat bath. No new abstractions formed yet."
+                st.markdown(msg)
+                st.session_state.chat_messages.append({"role": "assistant", "content": msg})
+
+import torch
+from core.viz import fruchterman_reingold_layout
+
+# --- TAB 5: Dark Matter & Latent Grammar ---
+with tab5:
+    st.header("Interactive Epistemological Workbench")
+    st.markdown("This tab projects the exact, mathematically derived topological structures ('dark matter vectors') formed by the core physics engine into a human-readable 3D format.")
+
+    latent_path = "latent_state.npz"
+    if not os.path.exists(latent_path):
+        st.info(f"No latent state artifact found at `{latent_path}`. Run `mock_generator.py` or inject data in the Chat tab.")
+    else:
+        try:
+            latent_data = np.load(latent_path)
+
+            # Support both mock data format and engine export format
+            if 'embeddings' in latent_data:
+                # Mock format
+                embeddings = latent_data['embeddings']
+                adjacency = latent_data['adjacency']
+                energy_vector = latent_data['energy_level']
+                plasticity_vector = latent_data['plasticity']
+                decoherence_vector = latent_data['decoherence_rate']
+                cluster_labels = latent_data['cluster_labels']
+            else:
+                # Engine export format
+                adjacency = latent_data['W']
+                s_vector = latent_data['s']
+                energy_vector = latent_data['internal_energy']
+                plasticity_vector = latent_data['fisher_metric'] if 'fisher_metric' in latent_data else np.zeros_like(s_vector)
+                decoherence_vector = np.full_like(s_vector, 0.1) # default mock
+                # Extract feature embeddings from W matrix
+                embeddings = adjacency
+                cluster_labels = np.zeros(adjacency.shape[0])
+
+            N_nodes = embeddings.shape[0]
+
+            # --- 3D Vector Projection UI ---
+            st.subheader("3D Latent Phase-Space Projection")
+
+            with st.spinner("Calculating PCA for 3D Phase Space..."):
+                pca = PCA(n_components=3)
+                reduced_emb = pca.fit_transform(embeddings)
+
+            df_latent = pd.DataFrame({
+                'Node_ID': range(N_nodes),
+                'PCA_1': reduced_emb[:, 0],
+                'PCA_2': reduced_emb[:, 1],
+                'PCA_3': reduced_emb[:, 2],
+                'Energy (Heat)': energy_vector,
+                'Plasticity': plasticity_vector,
+                'Decoherence': decoherence_vector,
+                'Cluster': cluster_labels.astype(str),
+                # Scale node sizes for better plotly visibility
+                'Size': np.clip(plasticity_vector, 0.1, 1.0) * 20
+            })
+
+            fig_3d = px.scatter_3d(
+                df_latent,
+                x='PCA_1', y='PCA_2', z='PCA_3',
+                color='Energy (Heat)',
+                size='Size',
+                color_continuous_scale="Inferno",
+                hover_data=['Node_ID', 'Plasticity', 'Decoherence', 'Cluster'],
+                title="3D Projection of Sparse Embeddings (Colored by Thermodynamic Heat)"
+            )
+            fig_3d.update_layout(margin=dict(l=0, r=0, b=0, t=40), height=600)
+            st.plotly_chart(fig_3d, use_container_width=True)
+
+            st.divider()
+
+            # --- Topological Network Graph (Adjacency Matrix) ---
+            st.subheader("Topological Network Map")
+            st.markdown("Graph representation of the Adjacency Matrix highlighting sparse 'Wormhole' connections.")
+
+            with st.spinner("Calculating Pure PyTorch Fruchterman-Reingold Topology..."):
+                # Sub-sample if graph is too large for webgl performance
+                plot_N = min(N_nodes, 150)
+                sub_adj = torch.tensor(adjacency[:plot_N, :plot_N], dtype=torch.float32)
+
+                # Execute PyTorch parallel tensor physics for layout
+                pos_tensor = fruchterman_reingold_layout(sub_adj, iterations=50)
+                pos = pos_tensor.cpu().numpy()
+
+                edge_x = []
+                edge_y = []
+                wormhole_x = []
+                wormhole_y = []
+
+                # We categorize edges: weak/local vs strong/wormhole
+                sub_adj_np = sub_adj.numpy()
+                for i in range(plot_N):
+                    for j in range(i + 1, plot_N):
+                        weight = sub_adj_np[i, j]
+                        if weight > 0.0:
+                            x0, y0 = pos[i]
+                            x1, y1 = pos[j]
+
+                            if weight > 1.2:  # Threshold for Wormholes
+                                wormhole_x.extend([x0, x1, None])
+                                wormhole_y.extend([y0, y1, None])
+                            elif weight > 0.1: # Threshold for normal edges
+                                edge_x.extend([x0, x1, None])
+                                edge_y.extend([y0, y1, None])
+
+                node_x = pos[:, 0]
+                node_y = pos[:, 1]
+
+                # Create Plotly traces
+                edge_trace = go.Scatter(
+                    x=edge_x, y=edge_y,
+                    line=dict(width=0.5, color='#888'),
+                    hoverinfo='none',
+                    mode='lines',
+                    name='Standard Edge'
+                )
+
+                wormhole_trace = go.Scatter(
+                    x=wormhole_x, y=wormhole_y,
+                    line=dict(width=2.5, color='#e000ff'), # Neon purple
+                    hoverinfo='none',
+                    mode='lines',
+                    name='Wormhole (λ-connection)'
+                )
+
+                node_trace = go.Scatter(
+                    x=node_x, y=node_y,
+                    mode='markers',
+                    hoverinfo='text',
+                    marker=dict(
+                        showscale=True,
+                        colorscale='Inferno',
+                        color=energy_vector[:plot_N],
+                        size=10,
+                        colorbar=dict(thickness=15, title='Heat', xanchor='left', titleside='right')
+                    ),
+                    name='Nodes'
+                )
+
+                node_text = [f"Node {k}<br>Energy: {energy_vector[k]:.2f}<br>Plast: {plasticity_vector[k]:.2f}" for k in range(plot_N)]
+                node_trace.text = node_text
+
+                fig_graph = go.Figure(data=[edge_trace, wormhole_trace, node_trace],
+                             layout=go.Layout(
+                                title='Thermodynamic Connectivity Map',
+                                showlegend=True,
+                                hovermode='closest',
+                                margin=dict(b=20,l=5,r=5,t=40),
+                                xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+                                yaxis=dict(showgrid=False, zeroline=False, showticklabels=False))
+                             )
+                fig_graph.update_layout(height=500)
+                st.plotly_chart(fig_graph, use_container_width=True)
+
+            st.divider()
+
+            # --- Phase 7: Interactive Decoding Loop ---
+            st.subheader("Semantic Translator & Agentic Synthesis")
+
+            selected_node = st.selectbox("Select Node ID for Epistemological Decoding", options=range(N_nodes))
+
+            if selected_node is not None:
+                n_idx = selected_node
+                n_energy = energy_vector[n_idx]
+                n_plast = plasticity_vector[n_idx]
+                n_deco = decoherence_vector[n_idx]
+                n_cluster = cluster_labels[n_idx]
+                n_degree = np.sum(np.abs(adjacency[n_idx]))
+
+                def decode_structural_grammar(energy, plast, deco, degree):
+                    prompt_parts = []
+                    # Energy & Plasticity logic
+                    if energy > 0.8 and plast > 0.8:
+                        prompt_parts.append(f"- Highly volatile, hyper-plastic conceptual region (Energy: {energy:.2f}, Plast: {plast:.2f}). Rapid resonance occurring.")
+                    elif energy < 0.2 and degree > 10.0:
+                        prompt_parts.append(f"- Crystallized, low-energy topological memory (Energy: {energy:.2f}, Degree: {degree:.2f}). Foundational knowledge structure.")
+                    else:
+                        prompt_parts.append(f"- Transitory thermal state (Energy: {energy:.2f}, Plast: {plast:.2f}). Contextually ambiguous.")
+
+                    # Decoherence logic
+                    if deco > 0.3:
+                        prompt_parts.append(f"- High decoherence rate ({deco:.2f}). The structure is rapidly collapsing into classical determinism.")
+                    else:
+                        prompt_parts.append(f"- Quantum-like superposition ({deco:.2f}). The concept maintains broad semantic entanglement.")
+
+                    return "\n".join(prompt_parts)
+
+                decoded_text = decode_structural_grammar(n_energy, n_plast, n_deco, n_degree)
+
+                st.markdown(f"**Empirical Ground Truth for Node {n_idx} (Cluster {n_cluster}):**")
+                st.code(decoded_text, language="text")
+
+                with st.expander("Agentic Knowledge Synthesis", expanded=True):
+                    st.markdown("Feed this empirical truth to the LLM Agent to deduce a non-trivial scientific hypothesis.")
+
+                    if st.button("Synthesize Output", type="primary"):
+                        with st.spinner("Synthesizing Epistemological Data..."):
+                            # Lazy load generative model
+                            @st.cache_resource
+                            def get_generator():
+                                from transformers import pipeline
+                                import torch
+                                device = 0 if torch.cuda.is_available() else -1
+                                return pipeline(
+                                    "text-generation",
+                                    model="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+                                    torch_dtype=torch.float16 if device == 0 else torch.float32,
+                                    device=device
+                                )
+
+                            chat_model = get_generator()
+
+                            system_prompt = (
+                                "You are an Epistemological Decoder analyzing the structural grammar of a quantum-thermodynamic neural network. "
+                                "You are provided with the exact thermodynamic and geometric state of a latent concept cluster. Do not hallucinate. "
+                                "Based ONLY on these physical properties, synthesize a novel scientific hypothesis about what this data structure might represent, "
+                                "and recommend how we should adjust DECOHERENCE_FACTOR and PLASTICITY_SCALE to further optimize it."
+                            )
+
+                            full_prompt = f"<|system|>\n{system_prompt}<|user|>\nNode Properties:\n{decoded_text}<|assistant|>\n"
+
+                            response = chat_model(full_prompt, max_new_tokens=250, truncation=True)
+                            hypothesis = response[0]['generated_text'].split("<|assistant|>\n")[-1].strip()
+
+                            st.session_state.hypothesis_output = hypothesis
+
+                    if "hypothesis_output" in st.session_state:
+                        st.info(st.session_state.hypothesis_output)
+
+        except Exception as e:
+            st.error(f"Error processing latent state artifact: {e}")

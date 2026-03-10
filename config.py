@@ -1,25 +1,25 @@
-# Hyperparameters for the Energetic Topology Simulation
-# =====================================================
-# v2 — Vectorized Engine Parameters
+"""
+config.py
+Hyperparameters for the Predictive Energetic Topology
+"""
 
-# Node Physics
-DECOHERENCE_FACTOR = 0.1      # Rate at which Energy -> Classicality
-PLASTICITY_SCALE = 0.5        # Coupling strength (signal -> phase force)
-THERMAL_COOLING = 0.05        # Rate of energy dissipation (Annealing)
-LANDAUER_COST_SCALE = 1.0     # Energy cost of information change
+# Node Physics & Integration
+DT_INFERENCE = 0.05          # Time step for state dynamics (differential equation integration)
+INFERENCE_STEPS = 20         # Number of steps the network 'thinks' before weights adapt
+ACTIVATION_NOISE = 0.001     # Ambient thermal noise (prevents local minima)
 
-# Hypergraph / Topology
-CONNECTION_GROWTH = 0.02      # Rate of Hebbian weight growth (Resonance)
-CONNECTION_DECAY = 0.005      # Rate of weight decay (Forgetting)
-WORMHOLE_PROB = 0.02          # Base probability of tunneling (non-local edge)
+# Thermodynamic Plasticity (Symbiogenesis)
+PLASTICITY_SCALE = 0.01      # Base learning rate for weight updates
+THERMAL_DECAY = 0.0005       # Rate at which unused weights dissolve (Decoherence)
+CRITICAL_HEAT_THRESHOLD = 5.0 # Energy level at which the system spawns new nodes (for agent.py)
 
-# Simulation — Vectorized Engine
-DT = 0.05                    # Global synchronous time-step
-SETTLE_STEPS = 80            # Steps to reach equilibrium per phase
-NUDGE_STRENGTH = 0.5         # Beta for weakly-clamped Eq. Prop. phase
-DAMPING = 0.8                # Velocity damping coefficient (Verlet)
-TIME_DILATION_FACTOR = 1.0   # Scale of proper time updates
-EQUILIBRIUM_THRESHOLD = 0.1  # Threshold for agentic loop to stop settling
+# Agentic/System Parameters
+DEVICE = 'cpu'               # Switch to 'cuda' if running on GPU
+TOPOLOGY_SIZE = 1024         # Base number of nodes in the simulation
 
-# Legacy alias (old spelling)
-TIME_DIALATION_FACTOR = TIME_DILATION_FACTOR
+# Legacy parameters mapping for dashboard compatibility
+DECOHERENCE_FACTOR = THERMAL_DECAY
+THERMAL_COOLING = THERMAL_DECAY
+CONNECTION_GROWTH = PLASTICITY_SCALE
+CONNECTION_DECAY = THERMAL_DECAY
+DT = DT_INFERENCE

@@ -8,16 +8,17 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from core.viz import plot_network_topology
+from core.agent import QISAgent
+import config
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Thermodynamic Core Physics Engine")
+app = FastAPI(title="Predictive Coding Core Engine")
 
 # Global Variables
 LATEST_GRAMMAR: Optional[str] = None
-engine = None
-env = None
+agent = None
 embedding_queue = asyncio.Queue()
 
 # Pydantic models
@@ -26,35 +27,35 @@ class EmbeddingData(BaseModel):
 
 @app.on_event("startup")
 async def background_processing_loop():
-    global LATEST_GRAMMAR
+    global LATEST_GRAMMAR, agent
     logger.info("Background processing loop started.")
+
+    # Initialize the sovereign QISAgent with Predictive Coding
     n_input = 384
-    input_ids = np.arange(0, n_input)
+    # Ensure TOPOLOGY_SIZE is large enough for the inputs
+    if config.TOPOLOGY_SIZE < n_input:
+        config.TOPOLOGY_SIZE = n_input + 100
+
+    agent = QISAgent(input_dim=n_input, output_dim=0)
+    logger.info(f"Agent initialized with Topology Size: {config.TOPOLOGY_SIZE}")
 
     while True:
         try:
             # Wait for next embedding to arrive
             embedding_list = await embedding_queue.get()
-            logger.info("Processing new embedding...")
-
-            # Convert to tensor and inject
-            data_point = torch.tensor(embedding_list, dtype=torch.float32, device=env.engine.device)
-            env.inject_data(input_ids, data_point)
+            logger.info("Processing new embedding injection...")
 
             # Decentralized, Asynchronous Agentic Loop
-            # Instead of a strict batch loop, allow continuous topological diffusion
-
-            # The "biological settle cycle" operates as an ongoing energy dissipation
-            env.settle()
-            
-            valid_committees, extracted_text = env.action_evolution()
+            # The agent perceives the incoming environmental data, calculates local prediction error,
+            # diffuses energy across the topology, and immediately applies Thermodynamic Plasticity.
+            valid_committees, extracted_text = agent.perceive_and_adapt(embedding_list)
 
             if valid_committees is not None:
                 logger.info("Macroscopic Coherence (Symbiogenesis) Reached!")
                 
                 # Expose the raw structural grammar to disk for Dark Matter Epistemology
                 try:
-                    env.engine.export_latent_state("latent_state.npz")
+                    agent.engine.export_latent_state("latent_state.npz")
                     logger.info("Latent structural grammar exported to latent_state.npz")
                 except Exception as e:
                     logger.warning(f"Failed to export latent grammar: {e}")
@@ -66,8 +67,8 @@ async def background_processing_loop():
                 try:
                     committees_list = [c if isinstance(c, list) else c.tolist() if hasattr(c, 'tolist') else list(c) for c in valid_committees]
                     plot_network_topology(
-                        W=env.engine.W,
-                        internal_energy=env.engine.internal_energy,
+                        W=agent.engine.W,
+                        internal_energy=agent.engine.error.abs(), # Heat mapping
                         committees=committees_list,
                         filename="server_symbiogenesis_topology.png"
                     )

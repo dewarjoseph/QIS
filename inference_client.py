@@ -47,7 +47,12 @@ def main():
 
     while True:
         # Get user input
-        user_text = input(f"{Colors.OKGREEN}{Colors.BOLD}You:{Colors.ENDC} ")
+        try:
+            user_text = input(f"{Colors.OKGREEN}{Colors.BOLD}You:{Colors.ENDC} ")
+        except (KeyboardInterrupt, EOFError):
+            print()
+            break
+
         if user_text.lower() in ['exit', 'quit']:
             break
         if not user_text.strip():
@@ -89,7 +94,12 @@ def main():
                         response = chat_pipeline(prompt, max_new_tokens=150, truncation=True)
                         clean_response = response[0]['generated_text'].split("<|assistant|>\n")[-1]
 
-                        print(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} {clean_response}\n")
+                        sys.stdout.write(f"\n{Colors.HEADER}{Colors.BOLD}AI:{Colors.ENDC} ")
+                        for char in clean_response:
+                            sys.stdout.write(char)
+                            sys.stdout.flush()
+                            time.sleep(0.03)
+                        sys.stdout.write("\n\n")
                         grammar_found = True
                         break
             except requests.exceptions.ConnectionError:

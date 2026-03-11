@@ -5,3 +5,6 @@
 ## 2025-03-03 - [Dynamic loading spinners for blocking operations in CLI]
 **Learning:** Static messages like "[Matrix absorbing data...]" during blocking operations (like network polling) can lead to a poor user experience as the user cannot distinguish between active processing and a stalled or hanging application. Using dynamic, animated loading spinners provides continuous visual feedback that the system is active.
 **Action:** Replace static waiting messages during blocking operations with dynamic animated loading spinners using `sys.stdout.write` and ANSI clear line escape sequences (`\r\033[K`) to provide continuous visual feedback.
+## 2025-03-03 - [Delightful CLI interactions and graceful termination]
+**Learning:** Raw Python tracebacks on `Ctrl+C` interrupt the flow of conversational CLI tools and look like errors to users. Furthermore, static text dumps for AI responses feel robotic. Catching `KeyboardInterrupt` provides a polished exit, while using a character-by-character typing animation (`sys.stdout.write` + `time.sleep`) makes the AI interaction feel significantly more organic and engaging.
+**Action:** Always wrap blocking user inputs in `try...except (KeyboardInterrupt, EOFError)` blocks for clean exits, and use animated text rendering for AI responses to improve perceived conversational naturalness.

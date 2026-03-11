@@ -15,15 +15,6 @@ import config
 
 logger = logging.getLogger(__name__)
 
-def _rho(x):
-    """Non-linear activation function (biological saturation)."""
-    return torch.tanh(x)
-
-def _drho(x):
-    """Derivative of the activation function for backward flow."""
-    t = torch.tanh(x)
-    return torch.ones_like(t) - t * t
-
 class PredictiveEnergeticEngine:
     def __init__(self, size: int, device='cpu'):
         self.size = size
@@ -53,31 +44,31 @@ class PredictiveEnergeticEngine:
         self.state = torch.where(input_mask, inputs, self.state)
 
         # 2. Forward Pass: Generate predictions
-        # mu = W @ rho(state)
-        activations = _rho(self.state)
+        activations = torch.tanh(self.state)
         predictions = self.W @ activations
 
         # 3. Calculate Local Thermodynamic Heat (Prediction Error)
-        # epsilon = x - mu
         self.error = self.state - predictions
 
         # Update Fisher Info (variance approximation)
-        self.fisher_metric = 0.9 * self.fisher_metric + 0.1 * self.error.abs()
+        self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
 
         # 4. Calculate Energy Gradients (dE/dx)
-        # E = 0.5 * sum(error^2)
-        # dE/dx = error - W^T @ (error * drho(x))
         feedback_error = self.W.t() @ self.error
-        grad_x = self.error - feedback_error * _drho(self.state)
+
+        # Inline _drho for reuse of activations: drho(x) = 1 - tanh(x)^2
+        drho_x = 1.0 - activations.square()
+
+        grad_x = self.error - feedback_error * drho_x
 
         # Prevent clamped nodes from changing their state
         grad_x = torch.where(input_mask, torch.zeros_like(grad_x), grad_x)
 
         # 5. Integrate State (Langevin Dynamics)
-        self.state -= dt * grad_x
+        self.state.sub_(grad_x, alpha=dt)
 
         # Track thermodynamics
-        current_heat = self.error.pow(2).sum().item()
+        current_heat = self.error.square().sum().item()
         self.total_energy_dissipated += current_heat * dt
 
         return current_heat
@@ -87,17 +78,18 @@ class PredictiveEnergeticEngine:
         Applies continuous local plasticity (Symbiogenesis/Cooling).
         Weights adjust to absorb prediction error, minimizing future heat.
         """
-        activations = _rho(self.state)
+        activations = torch.tanh(self.state)
 
         # Local Hebbian predictive update: dW = error @ activation^T
         dW = torch.outer(self.error, activations)
 
         # Update weights with thermal decay (forgetting factor)
-        self.W += (lr * dW) - (decay * self.W)
+        # equivalent to: self.W += (lr * dW) - (decay * self.W)
+        self.W.mul_(1.0 - decay).add_(dW, alpha=lr)
         self.W.fill_diagonal_(0)
 
         # Return average absolute weight change as a metric of structural plasticity
-        return torch.abs(dW).mean().item()
+        return dW.abs().mean().item()
 
     def get_latent_energy_profile(self):
         """Returns the current error (heat) map of the network."""

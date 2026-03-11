@@ -21,3 +21,7 @@
 ## 2026-03-08 - [Optimize invariant clamping overhead in settle loops]
 **Learning:** Calling `clamp_nodes` (which performs type checking, dynamic batch resizing, tensor clamping `torch.clamp`, and `torch.atanh`) repeatedly inside the high-frequency `settle()` loop for nodes whose target values do not change is a significant source of overhead. Recomputing the invariant inverse hyperbolic tangent on every iteration wastes computational cycles.
 **Action:** Extract invariant operations outside the loop. Call `clamp_nodes` once before the loop to apply boundary conditions and format the tensor, then clone the specific slice (`precomputed_clamp_atanh = self.s[:, clamp_ids].clone()`). Re-clamp each step using direct tensor assignment (`self.s[:, clamp_ids] = precomputed_clamp_atanh`) instead of making a function call.
+
+## 2025-03-08 - [Test isolation due to global module mocking]
+**Learning:** The test file `tests/test_inference_client.py` heavily mocks the global `torch` module (`sys.modules['torch'] = MagicMock()`). Running the full test suite in a single Python session (e.g., via `python -m unittest discover`) causes subsequent PyTorch-dependent tests like `tests/test_engine.py` to fail with obscure type errors since they end up interacting with MagicMocks instead of real PyTorch tensors.
+**Action:** Be cautious of global module mocks in `sys.modules`. Execute conflicting test modules in isolation, or design the testing architecture to reload/unmock the module during tearDown if running collectively.

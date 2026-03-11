@@ -2,7 +2,7 @@ import numpy as np
 import torch
 import logging
 import config
-from core.engine import VectorizedEnergeticEngine, _rho
+from core.engine import PredictiveEnergeticEngine
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -391,7 +391,7 @@ class QISAgent:
         committee_stats = []
 
         # We define state and internal_energy here mapped from the new Predictive engine
-        rho_s = _rho(self.engine.state)
+        rho_s = torch.tanh(self.engine.state)
         # Handle batch dim correctly to avoid tensor shape mismatch in var
         if rho_s.dim() == 1:
             rho_s = rho_s.unsqueeze(0)

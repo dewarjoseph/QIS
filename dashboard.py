@@ -137,11 +137,11 @@ with tab3:
     with st.form("config_tuning_form"):
         st.markdown("Adjust the engine parameters below. These will overwrite `config.py`.")
 
-        new_dec = st.slider("Decoherence Factor", min_value=0.0, max_value=1.0, value=current_config.get("DECOHERENCE_FACTOR", 0.1), step=0.01)
-        new_plast = st.slider("Plasticity Scale", min_value=0.0, max_value=1.0, value=current_config.get("PLASTICITY_SCALE", 0.5), step=0.01)
-        new_thermal = st.slider("Thermal Cooling", min_value=0.0, max_value=1.0, value=current_config.get("THERMAL_COOLING", 0.05), step=0.01)
-        new_growth = st.slider("Connection Growth", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_GROWTH", 0.02), step=0.001)
-        new_decay = st.slider("Connection Decay", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_DECAY", 0.005), step=0.001)
+        new_dec = st.slider("Decoherence Factor", min_value=0.0, max_value=1.0, value=current_config.get("DECOHERENCE_FACTOR", 0.1), step=0.01, help="Rate at which unused topological connections dissolve over time.")
+        new_plast = st.slider("Plasticity Scale", min_value=0.0, max_value=1.0, value=current_config.get("PLASTICITY_SCALE", 0.5), step=0.01, help="Base learning rate for weight updates and structural adaptation.")
+        new_thermal = st.slider("Thermal Cooling", min_value=0.0, max_value=1.0, value=current_config.get("THERMAL_COOLING", 0.05), step=0.01, help="Rate of ambient noise reduction, preventing the system from settling in local minima.")
+        new_growth = st.slider("Connection Growth", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_GROWTH", 0.02), step=0.001, help="Threshold for spawning new thermodynamic connections between concepts.")
+        new_decay = st.slider("Connection Decay", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_DECAY", 0.005), step=0.001, help="Constant metabolic penalty applied to existing connections, ensuring network sparsity.")
 
         submitted = st.form_submit_button("Save Config")
         if submitted:

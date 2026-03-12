@@ -8,3 +8,7 @@
 ## 2025-03-03 - [Delightful CLI interactions and graceful termination]
 **Learning:** Raw Python tracebacks on `Ctrl+C` interrupt the flow of conversational CLI tools and look like errors to users. Furthermore, static text dumps for AI responses feel robotic. Catching `KeyboardInterrupt` provides a polished exit, while using a character-by-character typing animation (`sys.stdout.write` + `time.sleep`) makes the AI interaction feel significantly more organic and engaging.
 **Action:** Always wrap blocking user inputs in `try...except (KeyboardInterrupt, EOFError)` blocks for clean exits, and use animated text rendering for AI responses to improve perceived conversational naturalness.
+
+## 2025-03-03 - [Contextual Tooltips for Domain-Specific Terminology]
+**Learning:** The dashboard interfaces heavily feature complex, domain-specific terminology (e.g., "Decoherence Factor", "Thermal Cooling"). Without context, this leads to a poor user experience and steep learning curve for non-experts. Streamlit's native `help` tooltips offer an excellent, unobtrusive pattern to explain these parameters directly where they are modified without cluttering the main UI text.
+**Action:** Always include the `help=` parameter on Streamlit interactive widgets (like `st.slider`) that configure advanced or technical engine parameters to provide inline, accessible definitions.

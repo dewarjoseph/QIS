@@ -57,12 +57,14 @@ class PredictiveEnergeticEngine:
         feedback_error = self.W.t() @ self.error
 
         # Inline _drho for reuse of activations: drho(x) = 1 - tanh(x)^2
-        drho_x = 1.0 - activations.square()
+        # Use in-place square_(), neg_() and add_() to prevent allocation overhead
+        drho_x = activations.square_().neg_().add_(1.0)
 
-        grad_x = self.error - feedback_error * drho_x
+        # Fused update: grad_x = self.error - feedback_error * drho_x
+        grad_x = torch.addcmul(self.error, feedback_error, drho_x, value=-1.0)
 
-        # Prevent clamped nodes from changing their state
-        grad_x = torch.where(input_mask, torch.zeros_like(grad_x), grad_x)
+        # Prevent clamped nodes from changing their state using in-place fill
+        grad_x.masked_fill_(input_mask, 0.0)
 
         # 5. Integrate State (Langevin Dynamics)
         self.state.sub_(grad_x, alpha=dt)

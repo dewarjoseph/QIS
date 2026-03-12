@@ -25,3 +25,7 @@
 ## 2025-03-08 - [Test isolation due to global module mocking]
 **Learning:** The test file `tests/test_inference_client.py` heavily mocks the global `torch` module (`sys.modules['torch'] = MagicMock()`). Running the full test suite in a single Python session (e.g., via `python -m unittest discover`) causes subsequent PyTorch-dependent tests like `tests/test_engine.py` to fail with obscure type errors since they end up interacting with MagicMocks instead of real PyTorch tensors.
 **Action:** Be cautious of global module mocks in `sys.modules`. Execute conflicting test modules in isolation, or design the testing architecture to reload/unmock the module during tearDown if running collectively.
+
+## 2025-03-08 - [Optimize PyTorch tensor memory allocations in step_inference]
+**Learning:** PyTorch expressions like `torch.where(mask, torch.zeros_like(grad), grad)` allocate multiple intermediate and result tensors (like the output of `zeros_like` and `where`). Similarly, standard operations like `error - feedback * (1 - act.square())` create temporaries for the square, subtraction, multiplication, and final subtraction.
+**Action:** Replace `torch.where` combined with `zeros_like` with in-place `masked_fill_(mask, 0.0)`. Use `addcmul(a, b, c, value=-1)` for fused multiply-subtract. Chain in-place ops like `square_().neg_().add_(1)` to eliminate hidden memory allocations inside the high-frequency iteration loops.

@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  train-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+    volumes:
+      - ./latent_state.npz:/app/latent_state.npz
+      - ./server_symbiogenesis_topology.png:/app/server_symbiogenesis_topology.png
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      - SERVER_URL=http://train-server:8000
+    volumes:
+      - ./config.py:/app/config.py
+      - ./latent_state.npz:/app/latent_state.npz
+      - ./server_symbiogenesis_topology.png:/app/server_symbiogenesis_topology.png
+    depends_on:
+      - train-server
+
+  inference-client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    environment:
+      - SERVER_URL=http://train-server:8000
+    depends_on:
+      - train-server
+    # Run in interactive mode so the chat client can be attached to
+    stdin_open: true
+    tty: true

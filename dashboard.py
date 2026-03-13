@@ -75,13 +75,13 @@ with tab1:
 
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("Start Auto-Optimizer", use_container_width=True):
+        if st.button("Start Auto-Optimizer", use_container_width=True, help="Launches auto_optimizer.py in the background to tune hyperparameters."):
             with st.spinner("Starting auto_optimizer.py..."):
                 subprocess.Popen(["python3", "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.success("Auto-Optimizer triggered in the background!")
 
     with col2:
-        if st.button("Start Train Server", use_container_width=True):
+        if st.button("Start Train Server", use_container_width=True, help="Initializes the FastAPI backend to process continuous physics."):
             with st.spinner("Starting train_server.py..."):
                 subprocess.Popen(["python3", "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.success("Train Server started in the background!")
@@ -143,7 +143,7 @@ with tab3:
         new_growth = st.slider("Connection Growth", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_GROWTH", 0.02), step=0.001, help="Threshold for spawning new thermodynamic connections between concepts.")
         new_decay = st.slider("Connection Decay", min_value=0.0, max_value=1.0, value=current_config.get("CONNECTION_DECAY", 0.005), step=0.001, help="Constant metabolic penalty applied to existing connections, ensuring network sparsity.")
 
-        submitted = st.form_submit_button("Save Config")
+        submitted = st.form_submit_button("Save Config", help="Saves the tuned parameters above back to config.py.")
         if submitted:
             updated_vals = {
                 "DECOHERENCE_FACTOR": new_dec,
@@ -374,7 +374,7 @@ with tab5:
             # --- Phase 7: Interactive Decoding Loop ---
             st.subheader("Semantic Translator & Agentic Synthesis")
 
-            selected_node = st.selectbox("Select Node ID for Epistemological Decoding", options=range(N_nodes))
+            selected_node = st.selectbox("Select Node ID for Epistemological Decoding", options=range(N_nodes), help="Select a specific node ID from the generated latent state to analyze its properties and formulate a hypothesis.")
 
             if selected_node is not None:
                 n_idx = selected_node
@@ -410,7 +410,7 @@ with tab5:
                 with st.expander("Agentic Knowledge Synthesis", expanded=True):
                     st.markdown("Feed this empirical truth to the LLM Agent to deduce a non-trivial scientific hypothesis.")
 
-                    if st.button("Synthesize Output", type="primary"):
+                    if st.button("Synthesize Output", type="primary", help="Trigger the Generative LLM to analyze the ground truth parameters and formulate a hypothesis."):
                         with st.spinner("Synthesizing Epistemological Data..."):
                             # Lazy load generative model
                             @st.cache_resource

@@ -12,3 +12,7 @@
 ## 2025-03-03 - [Contextual Tooltips for Domain-Specific Terminology]
 **Learning:** The dashboard interfaces heavily feature complex, domain-specific terminology (e.g., "Decoherence Factor", "Thermal Cooling"). Without context, this leads to a poor user experience and steep learning curve for non-experts. Streamlit's native `help` tooltips offer an excellent, unobtrusive pattern to explain these parameters directly where they are modified without cluttering the main UI text.
 **Action:** Always include the `help=` parameter on Streamlit interactive widgets (like `st.slider`) that configure advanced or technical engine parameters to provide inline, accessible definitions.
+
+## 2025-03-03 - [Contextual Tooltips for Interactive Action Elements]
+**Learning:** Adding action buttons without contextual explanations can lead to user hesitation and confusion about what backend processes are triggered, especially in complex, domain-specific AI dashboards.
+**Action:** Use Streamlit's native `help=` parameter on action elements like buttons (e.g., `st.button`) and form submits to clarify what happens when they are interacted with.

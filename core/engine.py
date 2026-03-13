@@ -82,16 +82,15 @@ class PredictiveEnergeticEngine:
         """
         activations = torch.tanh(self.state)
 
-        # Local Hebbian predictive update: dW = error @ activation^T
-        dW = torch.outer(self.error, activations)
-
         # Update weights with thermal decay (forgetting factor)
-        # equivalent to: self.W += (lr * dW) - (decay * self.W)
-        self.W.mul_(1.0 - decay).add_(dW, alpha=lr)
+        # equivalent to: self.W = self.W * (1 - decay) + lr * (error @ activation^T)
+        # We use in-place BLAS rank-1 update (addr_) to avoid allocating O(N^2) dW tensor
+        self.W.addr_(self.error, activations, beta=1.0 - decay, alpha=lr)
         self.W.fill_diagonal_(0)
 
-        # Return average absolute weight change as a metric of structural plasticity
-        return dW.abs().mean().item()
+        # Return analytically calculated average absolute weight change as a metric of structural plasticity
+        # |dW|_1 / N^2 = (|error|_1 / N) * (|activations|_1 / N)
+        return (self.error.abs().mean() * activations.abs().mean()).item()
 
     def get_latent_energy_profile(self):
         """Returns the current error (heat) map of the network."""

@@ -184,15 +184,15 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     active_clusters = {i: committee_details[i] for i in range(num_committees)}
     dist_matrix = np.full((num_committees, num_committees), 1e9)
 
+    if isinstance(w_matrix, torch.Tensor):
+        w_matrix = w_matrix.cpu().numpy()
+
     for i in range(num_committees):
+        c_i_indices = valid_committees[i]
         for j in range(i + 1, num_committees):
-            c_i_indices = valid_committees[i]
             c_j_indices = valid_committees[j]
 
-            idx_i, idx_j = np.meshgrid(c_i_indices, c_j_indices, indexing='ij')
-            w_between = w_matrix[idx_i, idx_j]
-            if isinstance(w_between, torch.Tensor):
-                w_between = w_between.cpu().numpy()
+            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
 
             non_zero_weights = w_between[np.abs(w_between) > 0]
 
@@ -460,7 +460,7 @@ class QISAgent:
             committee_name = f"{greek_alphabet[name_idx]}"
 
             input_drivers = []
-            if self.input_ids is not None:
+            if getattr(self, 'input_ids', None) is not None:
                 input_tensor = torch.tensor(self.input_ids, dtype=torch.long, device=self.engine.device)
                 c_tensor = torch.tensor(c_indices, dtype=torch.long, device=self.engine.device)
                 idx_c, idx_in = torch.meshgrid(c_tensor, input_tensor, indexing='ij')

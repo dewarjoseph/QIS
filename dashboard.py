@@ -225,7 +225,11 @@ with tab5:
 
     latent_path = "latent_state.npz"
     if not os.path.exists(latent_path):
-        st.info(f"No latent state artifact found at `{latent_path}`. Run `mock_generator.py` or inject data in the Chat tab.")
+        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or generate a synthetic structure below.")
+        if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
+            with st.spinner("Synthesizing structural grammar..."):
+                subprocess.run(["python3", "mock_generator.py"], capture_output=True)
+            st.rerun()
     else:
         try:
             latent_data = np.load(latent_path)

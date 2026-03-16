@@ -299,26 +299,31 @@ with tab5:
                 pos_tensor = fruchterman_reingold_layout(sub_adj, iterations=50)
                 pos = pos_tensor.cpu().numpy()
 
-                edge_x = []
-                edge_y = []
-                wormhole_x = []
-                wormhole_y = []
-
                 # We categorize edges: weak/local vs strong/wormhole
                 sub_adj_np = sub_adj.numpy()
-                for i in range(plot_N):
-                    for j in range(i + 1, plot_N):
-                        weight = sub_adj_np[i, j]
-                        if weight > 0.0:
-                            x0, y0 = pos[i]
-                            x1, y1 = pos[j]
+                ii, jj = np.triu_indices(plot_N, k=1)
+                weights = sub_adj_np[ii, jj]
 
-                            if weight > 1.2:  # Threshold for Wormholes
-                                wormhole_x.extend([x0, x1, None])
-                                wormhole_y.extend([y0, y1, None])
-                            elif weight > 0.1: # Threshold for normal edges
-                                edge_x.extend([x0, x1, None])
-                                edge_y.extend([y0, y1, None])
+                # Filter positive weights
+                mask = weights > 0.0
+                ii, jj, weights = ii[mask], jj[mask], weights[mask]
+
+                # Helper to build Plotly traces efficiently [x0, x1, None, ...]
+                def build_traces(idx_i, idx_j):
+                    if len(idx_i) == 0: return [], []
+                    x = np.full(len(idx_i) * 3, None, dtype=object)
+                    x[0::3], x[1::3] = pos[idx_i, 0], pos[idx_j, 0]
+                    y = np.full(len(idx_i) * 3, None, dtype=object)
+                    y[0::3], y[1::3] = pos[idx_i, 1], pos[idx_j, 1]
+                    return x.tolist(), y.tolist()
+
+                # Wormholes
+                wh_mask = weights > 1.2
+                wormhole_x, wormhole_y = build_traces(ii[wh_mask], jj[wh_mask])
+
+                # Normal edges
+                e_mask = (weights > 0.1) & (~wh_mask)
+                edge_x, edge_y = build_traces(ii[e_mask], jj[e_mask])
 
                 node_x = pos[:, 0]
                 node_y = pos[:, 1]

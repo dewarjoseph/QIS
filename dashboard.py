@@ -161,7 +161,9 @@ with tab4:
 
     # Initialize chat history
     if "chat_messages" not in st.session_state:
-        st.session_state.chat_messages = []
+        st.session_state.chat_messages = [
+            {"role": "assistant", "content": "Welcome to the Matrix Interface. Inject your textual data below. The physics engine will absorb your inputs and attempt to form new macroscopic topological structures (Symbiogenesis)."}
+        ]
 
     # Lazy load embedder for the chat to save memory if not used
     @st.cache_resource

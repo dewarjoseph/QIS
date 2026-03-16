@@ -16,3 +16,7 @@
 ## 2025-03-03 - [Contextual Tooltips for Interactive Action Elements]
 **Learning:** Adding action buttons without contextual explanations can lead to user hesitation and confusion about what backend processes are triggered, especially in complex, domain-specific AI dashboards.
 **Action:** Use Streamlit's native `help=` parameter on action elements like buttons (e.g., `st.button`) and form submits to clarify what happens when they are interacted with.
+
+## 2025-03-03 - [Empty States for Domain-Specific Chat Interfaces]
+**Learning:** In highly technical or domain-specific chat interfaces (like the "Thermodynamic AI Matrix"), a completely blank initial chat history causes severe user hesitation, as they lack context on what format or type of data to inject.
+**Action:** Always provide a contextual introductory assistant message in domain-specific chat interfaces to establish the expected interaction model, explain the system's purpose, and guide the user's first action.

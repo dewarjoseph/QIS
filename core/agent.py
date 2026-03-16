@@ -80,7 +80,10 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
             c_i_indices = valid_committees[i]
             c_j_indices = valid_committees[j]
 
-            idx_i, idx_j = torch.meshgrid(torch.tensor(c_i_indices), torch.tensor(c_j_indices), indexing='ij')
+            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
+            # w_matrix can be sliced directly using advanced index arrays
+            idx_i = torch.tensor(c_i_indices, device=w_matrix.device).unsqueeze(1)
+            idx_j = torch.tensor(c_j_indices, device=w_matrix.device).unsqueeze(0)
             w_between = w_matrix[idx_i, idx_j]
 
             non_zero_weights = w_between[torch.abs(w_between) > 0]
@@ -423,10 +426,12 @@ class QISAgent:
             if len(c_indices) < 2:
                 continue
 
-            idx1, idx2 = torch.meshgrid(c_indices, c_indices, indexing='ij')
             W_tensor = self.engine.W
             if not isinstance(W_tensor, torch.Tensor):
                 W_tensor = torch.tensor(W_tensor, dtype=torch.float32, device=self.engine.device)
+            # Use advanced indexing instead of meshgrid to avoid large coordinate array allocation
+            idx1 = c_indices.unsqueeze(1)
+            idx2 = c_indices.unsqueeze(0)
             w_subgraph = W_tensor[idx1, idx2].to(dtype=rho_s.dtype)
 
             rho_c = rho_s[0, c_indices] if rho_s.dim() == 2 else rho_s[c_indices]
@@ -463,7 +468,9 @@ class QISAgent:
             if getattr(self, 'input_ids', None) is not None:
                 input_tensor = torch.tensor(self.input_ids, dtype=torch.long, device=self.engine.device)
                 c_tensor = torch.tensor(c_indices, dtype=torch.long, device=self.engine.device)
-                idx_c, idx_in = torch.meshgrid(c_tensor, input_tensor, indexing='ij')
+                # Use advanced indexing instead of meshgrid
+                idx_c = c_tensor.unsqueeze(1)
+                idx_in = input_tensor.unsqueeze(0)
                 w_to_inputs = self.engine.W[idx_c, idx_in]
                 mean_w_to_inputs = torch.mean(w_to_inputs, dim=0)
                 sorted_input_indices = torch.argsort(torch.abs(mean_w_to_inputs), descending=True)

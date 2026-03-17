@@ -97,7 +97,7 @@ with tab1:
             with open("baseline_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("baseline_benchmark.txt not found.")
+            st.info("No baseline benchmark found. Run the simulation to generate initial performance data.")
 
     with col_b2:
         st.subheader("Optimized Benchmark")
@@ -105,7 +105,7 @@ with tab1:
             with open("optimized_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("optimized_benchmark.txt not found.")
+            st.info("No optimized benchmark found. Run the auto-optimizer to generate optimized performance data.")
 
 # --- TAB 2: Visualizations (Gallery) ---
 with tab2:
@@ -125,7 +125,9 @@ with tab2:
         st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
     else:
         for img_path in found_images:
-            st.subheader(img_path)
+            # Create a clean, human-readable title from the filename
+            clean_title = img_path.replace('.png', '').replace('_', ' ').title()
+            st.subheader(clean_title)
             st.image(Image.open(img_path), use_container_width=True)
 
 # --- TAB 3: Config Tuning ---

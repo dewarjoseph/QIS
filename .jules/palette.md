@@ -20,3 +20,7 @@
 ## 2025-03-03 - [Empty States for Domain-Specific Chat Interfaces]
 **Learning:** In highly technical or domain-specific chat interfaces (like the "Thermodynamic AI Matrix"), a completely blank initial chat history causes severe user hesitation, as they lack context on what format or type of data to inject.
 **Action:** Always provide a contextual introductory assistant message in domain-specific chat interfaces to establish the expected interaction model, explain the system's purpose, and guide the user's first action.
+
+## 2026-03-17 - [Human-Readable Titles and Actionable Empty States in Dashboards]
+**Learning:** Raw filenames (e.g., 'optimization_landscape.png') in UI galleries appear unpolished and technical, which degrades the user experience. Additionally, simple "not found" fallback states provide no guidance on how to fix the issue.
+**Action:** Always format raw filenames into clean, title-cased labels (e.g., replacing underscores and extensions) when displaying them in visual galleries. Furthermore, ensure that all empty states (like `st.info` for missing files) provide actionable advice instructing the user on what action to take to generate the missing content.

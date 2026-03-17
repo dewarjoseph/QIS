@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/app/train_server.py", line 6, in <module>
+    from fastapi import FastAPI, status
+ModuleNotFoundError: No module named 'fastapi'

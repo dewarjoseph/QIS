@@ -362,7 +362,7 @@ with tab5:
                         colorscale='Inferno',
                         color=energy_vector[:plot_N],
                         size=10,
-                        colorbar=dict(thickness=15, title='Heat', xanchor='left', titleside='right')
+                        colorbar=dict(thickness=15, title='Heat', xanchor='left', title_side='right')
                     ),
                     name='Nodes'
                 )
@@ -452,10 +452,10 @@ with tab5:
                             response = chat_model(full_prompt, max_new_tokens=250, truncation=True)
                             hypothesis = response[0]['generated_text'].split("<|assistant|>\n")[-1].strip()
 
-                            st.session_state.hypothesis_output = hypothesis
+                            st.session_state[f"hypothesis_output_{n_idx}"] = hypothesis
 
-                    if "hypothesis_output" in st.session_state:
-                        st.info(st.session_state.hypothesis_output)
+                    if f"hypothesis_output_{n_idx}" in st.session_state:
+                        st.info(st.session_state[f"hypothesis_output_{n_idx}"])
 
         except Exception as e:
             st.error(f"Error processing latent state artifact: {e}")

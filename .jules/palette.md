@@ -24,3 +24,7 @@
 ## 2026-03-17 - [Human-Readable Titles and Actionable Empty States in Dashboards]
 **Learning:** Raw filenames (e.g., 'optimization_landscape.png') in UI galleries appear unpolished and technical, which degrades the user experience. Additionally, simple "not found" fallback states provide no guidance on how to fix the issue.
 **Action:** Always format raw filenames into clean, title-cased labels (e.g., replacing underscores and extensions) when displaying them in visual galleries. Furthermore, ensure that all empty states (like `st.info` for missing files) provide actionable advice instructing the user on what action to take to generate the missing content.
+
+## 2026-03-18 - [Context-Aware State Management for AI Outputs]
+**Learning:** In interactive UI tools that generate text (like AI hypothesis generation) based on a selected context (e.g., a specific node or entity), storing the output in a single, global session variable causes stale data to be presented to the user when the context changes. This can lead to misleading information and a confusing UX, as the user might incorrectly attribute the previous output to the newly selected context.
+**Action:** Always key session state variables storing context-dependent outputs by a unique identifier associated with that context (e.g., `st.session_state[f"output_{id}"]`). This ensures stale data is cleared upon context switching and beneficially caches previous outputs if the user returns to an already-visited context.

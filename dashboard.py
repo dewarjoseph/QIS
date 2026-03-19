@@ -78,13 +78,13 @@ with tab1:
         if st.button("Start Auto-Optimizer", use_container_width=True, help="Launches auto_optimizer.py in the background to tune hyperparameters."):
             with st.spinner("Starting auto_optimizer.py..."):
                 subprocess.Popen(["python3", "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            st.success("Auto-Optimizer triggered in the background!")
+            st.toast("Auto-Optimizer triggered in the background!", icon="✅")
 
     with col2:
         if st.button("Start Train Server", use_container_width=True, help="Initializes the FastAPI backend to process continuous physics."):
             with st.spinner("Starting train_server.py..."):
                 subprocess.Popen(["python3", "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            st.success("Train Server started in the background!")
+            st.toast("Train Server started in the background!", icon="✅")
 
     st.divider()
 
@@ -155,7 +155,7 @@ with tab3:
                 "CONNECTION_DECAY": new_decay
             }
             if save_config(updated_vals):
-                st.success("Config saved successfully! New server runs will use these parameters.")
+                st.toast("Config saved successfully! New server runs will use these parameters.", icon="✅")
 
 # --- TAB 4: AI Inference Chat ---
 with tab4:

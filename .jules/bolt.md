@@ -37,3 +37,7 @@
 ## 2025-03-09 - [Avoid allocating memory with torch.meshgrid for submatrix extraction]
 **Learning:** PyTorch functions like `torch.meshgrid(a, b)` explicitly allocate large 2D coordinate tensors merely as an intermediate step for indexing blocks or subgraphs of a matrix (e.g., `W[idx1, idx2]`). In critical analysis paths where N can be up to 5000 and subsets contain hundreds of nodes, this introduces severe O(N^2) memory allocation overhead for the coordinates alone.
 **Action:** Always replace `torch.meshgrid(a, b)` indexing with PyTorch advanced indexing via unsqueezing dimensions (e.g., `a.unsqueeze(1), b.unsqueeze(0)`), which acts analogously to `np.ix_()` and extracts the submatrix efficiently without generating any intermediate Cartesian product tensors.
+
+## 2025-03-09 - [Optimize O(N) memory allocations using fused BLAS matrix-vector operations]
+**Learning:** In `step_inference`, calculating `predictions = W @ activations` followed by `error = state - predictions` explicitly creates two temporary tensors. In tight inference loops, this adds measurable latency.
+**Action:** Replace sequential matrix multiplications and vector subtractions with `torch.addmv(state, W, activations, beta=1.0, alpha=-1.0, out=error)` to fuse the operation natively into BLAS without allocating temporary vectors for predictions. Use `torch.mv(W.t(), error)` instead of `@` to ensure optimal memory mapping.

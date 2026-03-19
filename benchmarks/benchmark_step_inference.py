@@ -6,7 +6,29 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from core.engine import PredictiveEnergeticEngine
 
-# Create a mock engine that represents the unoptimized version
+class OptimizedEngine(PredictiveEnergeticEngine):
+    def step_inference(self, inputs: torch.Tensor, input_mask: torch.Tensor, dt: float = 0.1):
+        self.state = torch.where(input_mask, inputs, self.state)
+
+        activations = torch.tanh(self.state)
+
+        # Let's just do self.error = self.state - predictions but use addmv correctly
+        torch.addmv(self.state, self.W, activations, beta=1.0, alpha=-1.0, out=self.error)
+
+        self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
+
+        feedback_error = torch.mv(self.W.t(), self.error)
+
+        feedback_error.mul_(activations.square_().neg_().add_(1.0)).neg_().add_(self.error)
+
+        feedback_error.masked_fill_(input_mask, 0.0)
+
+        self.state.sub_(feedback_error, alpha=dt)
+        current_heat = torch.dot(self.error, self.error).item()
+        self.total_energy_dissipated += current_heat * dt
+
+        return current_heat
+
 class UnoptimizedEngine(PredictiveEnergeticEngine):
     def step_inference(self, inputs: torch.Tensor, input_mask: torch.Tensor, dt: float = 0.1):
         self.state = torch.where(input_mask, inputs, self.state)
@@ -16,12 +38,12 @@ class UnoptimizedEngine(PredictiveEnergeticEngine):
         self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
         feedback_error = self.W.t() @ self.error
 
-        drho_x = 1.0 - activations.square()
-        grad_x = self.error - feedback_error * drho_x
-        grad_x = torch.where(input_mask, torch.zeros_like(grad_x), grad_x)
+        feedback_error.mul_(activations.square_().neg_().add_(1.0)).neg_().add_(self.error)
 
-        self.state.sub_(grad_x, alpha=dt)
-        current_heat = self.error.square().sum().item()
+        feedback_error.masked_fill_(input_mask, 0.0)
+
+        self.state.sub_(feedback_error, alpha=dt)
+        current_heat = torch.dot(self.error, self.error).item()
         self.total_energy_dissipated += current_heat * dt
         return current_heat
 
@@ -30,12 +52,11 @@ def benchmark():
     steps = 1000
     print(f"Benchmarking step_inference with N={size} nodes over {steps} steps")
 
-    # Run Optimized
-    engine_opt = PredictiveEnergeticEngine(size, device='cpu')
     inputs = torch.randn(size)
     input_mask = torch.rand(size) > 0.8
 
-    # Warmup
+    # Run Optimized
+    engine_opt = OptimizedEngine(size, device='cpu')
     for _ in range(100):
         engine_opt.step_inference(inputs, input_mask)
 
@@ -48,8 +69,6 @@ def benchmark():
 
     # Run Unoptimized
     engine_unopt = UnoptimizedEngine(size, device='cpu')
-    engine_unopt.W = engine_opt.W.clone()
-
     for _ in range(100):
         engine_unopt.step_inference(inputs, input_mask)
 

@@ -28,3 +28,7 @@
 ## 2026-03-18 - [Context-Aware State Management for AI Outputs]
 **Learning:** In interactive UI tools that generate text (like AI hypothesis generation) based on a selected context (e.g., a specific node or entity), storing the output in a single, global session variable causes stale data to be presented to the user when the context changes. This can lead to misleading information and a confusing UX, as the user might incorrectly attribute the previous output to the newly selected context.
 **Action:** Always key session state variables storing context-dependent outputs by a unique identifier associated with that context (e.g., `st.session_state[f"output_{id}"]`). This ensures stale data is cleared upon context switching and beneficially caches previous outputs if the user returns to an already-visited context.
+
+## 2026-03-20 - [Non-Disruptive Feedback for Transient Actions]
+**Learning:** Using persistent, layout-shifting notification components (like `st.success`) for frequent, ephemeral actions (e.g., triggering background processes or saving config) disrupts the user's flow by causing vertical layout jitter and cluttering the UI until manually dismissed.
+**Action:** Always prefer non-blocking, auto-dismissing toast notifications (`st.toast`) over persistent inline success messages for transient confirmations to maintain a stable, reactive interface.

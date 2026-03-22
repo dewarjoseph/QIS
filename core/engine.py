@@ -41,20 +41,20 @@ class PredictiveEnergeticEngine:
         Nodes predict neighbors. The resulting prediction error drives state updates.
         """
         # 1. Clamp sensory boundary nodes to environmental input
-        self.state = torch.where(input_mask, inputs, self.state)
+        self.state.copy_(torch.where(input_mask, inputs, self.state))
 
         # 2. Forward Pass: Generate predictions
         activations = torch.tanh(self.state)
-        predictions = self.W @ activations
 
         # 3. Calculate Local Thermodynamic Heat (Prediction Error)
-        self.error = self.state - predictions
+        # In-place BLAS update: error = state - W @ activations
+        torch.addmv(self.state, self.W, activations, beta=1.0, alpha=-1.0, out=self.error)
 
         # Update Fisher Info (variance approximation)
         self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
 
         # 4. Calculate Energy Gradients (dE/dx)
-        feedback_error = self.W.t() @ self.error
+        feedback_error = torch.mv(self.W.t(), self.error)
 
         # Inline _drho for reuse of activations: drho(x) = 1 - tanh(x)^2
         # Use in-place square_(), neg_() and add_() to prevent allocation overhead

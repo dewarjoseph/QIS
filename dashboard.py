@@ -98,6 +98,12 @@ with tab1:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
             st.info("No baseline benchmark found. Run the simulation to generate initial performance data.")
+            if st.button("Generate Baseline", help="Runs benchmarks/benchmark_classifiers.py to generate initial performance data."):
+                with st.spinner("Generating baseline data..."):
+                    import sys
+                    subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                st.toast("Baseline generation complete!", icon="✅")
+                st.rerun()
 
     with col_b2:
         st.subheader("Optimized Benchmark")
@@ -106,6 +112,12 @@ with tab1:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
             st.info("No optimized benchmark found. Run the auto-optimizer to generate optimized performance data.")
+            if st.button("Generate Optimized Benchmark", help="Runs benchmarks/tuning.py to generate optimized performance data."):
+                with st.spinner("Generating optimized data..."):
+                    import sys
+                    subprocess.run([sys.executable, "-m", "benchmarks.tuning"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                st.toast("Optimized benchmark generation complete!", icon="✅")
+                st.rerun()
 
 # --- TAB 2: Visualizations (Gallery) ---
 with tab2:
@@ -123,6 +135,12 @@ with tab2:
 
     if not found_images:
         st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
+        if st.button("Generate Baseline Visualizations", help="Runs benchmarks/benchmark_classifiers.py to generate initial optimization landscape plots."):
+            with st.spinner("Generating visualizations..."):
+                import sys
+                subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            st.toast("Visualization generation complete!", icon="✅")
+            st.rerun()
     else:
         for img_path in found_images:
             # Create a clean, human-readable title from the filename

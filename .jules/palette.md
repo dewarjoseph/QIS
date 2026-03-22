@@ -32,3 +32,7 @@
 ## 2026-03-20 - [Non-Disruptive Feedback for Transient Actions]
 **Learning:** Using persistent, layout-shifting notification components (like `st.success`) for frequent, ephemeral actions (e.g., triggering background processes or saving config) disrupts the user's flow by causing vertical layout jitter and cluttering the UI until manually dismissed.
 **Action:** Always prefer non-blocking, auto-dismissing toast notifications (`st.toast`) over persistent inline success messages for transient confirmations to maintain a stable, reactive interface.
+
+## 2026-03-22 - [Actionable Empty States vs Process Spamming]
+**Learning:** Adding actionable buttons inside empty states (like `st.info`) is a great UX pattern. However, when those buttons trigger background subprocesses, using non-blocking functions (like `subprocess.Popen`) causes two major UX bugs: 1) the loading spinner disappears instantly (flickering UI), confusing the user; and 2) users can spam the button, spawning dozens of unmanaged background processes that can crash the host.
+**Action:** In Streamlit, when triggering background processes from an `st.button` wrapped in an `st.spinner`, prefer blocking calls like `subprocess.run()` over non-blocking `subprocess.Popen()`. This ensures the spinner remains active while the task runs, prevents users from spamming the button, and allows you to safely call `st.rerun()` to update the view upon completion.

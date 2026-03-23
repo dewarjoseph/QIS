@@ -3,6 +3,7 @@ import logging
 import os
 import torch
 import numpy as np
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -15,7 +16,31 @@ import config
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Predictive Coding Core Engine")
+# Global Variables
+LATEST_GRAMMAR: Optional[str] = None
+agent = None
+embedding_queue = asyncio.Queue()
+background_task = None
+
+# Pydantic models
+class EmbeddingData(BaseModel):
+    embedding: List[float]
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    global background_task
+    background_task = asyncio.create_task(background_processing_loop())
+    yield
+    # Shutdown
+    if background_task:
+        background_task.cancel()
+        try:
+            await background_task
+        except asyncio.CancelledError:
+            pass
+
+app = FastAPI(title="Predictive Coding Core Engine", lifespan=lifespan)
 
 # Security: Define allowed origins for CORS to prevent unauthorized cross-origin access.
 origins = [
@@ -33,16 +58,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global Variables
-LATEST_GRAMMAR: Optional[str] = None
-agent = None
-embedding_queue = asyncio.Queue()
-
-# Pydantic models
-class EmbeddingData(BaseModel):
-    embedding: List[float]
-
-@app.on_event("startup")
 async def background_processing_loop():
     global LATEST_GRAMMAR, agent
     logger.info("Background processing loop started.")

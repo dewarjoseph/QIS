@@ -75,118 +75,6 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     active_clusters = {i: committee_details[i] for i in range(num_committees)}
     dist_matrix = np.full((num_committees, num_committees), 1e9)
 
-    for i in range(num_committees):
-        for j in range(i + 1, num_committees):
-            c_i_indices = valid_committees[i]
-            c_j_indices = valid_committees[j]
-
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            # w_matrix can be sliced directly using advanced index arrays
-            idx_i = torch.tensor(c_i_indices, device=w_matrix.device).unsqueeze(1)
-            idx_j = torch.tensor(c_j_indices, device=w_matrix.device).unsqueeze(0)
-            w_between = w_matrix[idx_i, idx_j]
-
-            non_zero_weights = w_between[torch.abs(w_between) > 0]
-
-            if len(non_zero_weights) > 0:
-                mean_strength = torch.mean(torch.abs(non_zero_weights)).item()
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
-
-    cluster_distances = dist_matrix.copy()
-    next_cluster_id = num_committees
-
-    while len(active_clusters) > 1:
-        active_ids = list(active_clusters.keys())
-        min_dist = 1e10
-        merge_pair = None
-
-        for i_idx in range(len(active_ids)):
-            for j_idx in range(i_idx + 1, len(active_ids)):
-                c1 = active_ids[i_idx]
-                c2 = active_ids[j_idx]
-                if cluster_distances[c1, c2] < min_dist:
-                    min_dist = cluster_distances[c1, c2]
-                    merge_pair = (c1, c2)
-
-        if merge_pair is None or min_dist >= 1e9:
-            break
-
-        c1, c2 = merge_pair
-        new_id = next_cluster_id
-        next_cluster_id += 1
-
-        c1_node = active_clusters[c1]
-        c2_node = active_clusters[c2]
-
-        c1_depth = c1_node.get('depth', 0)
-        c2_depth = c2_node.get('depth', 0)
-        new_depth = max(c1_depth, c2_depth) + 1
-
-        if new_depth == 1:
-            level_name = "Committee"
-        elif new_depth == 2:
-            level_name = "Grand-Committee"
-        else:
-            level_name = f"Order-{new_depth} p-adic Ball"
-
-        new_cluster = {
-            'id': new_id,
-            'name': f"{level_name}-{new_id - num_committees + 1}",
-            'is_leaf': False,
-            'depth': new_depth,
-            'children': [c1_node, c2_node],
-            'ultrametric_radius': min_dist
-        }
-
-        # Ultrametric distance update
-        new_distances = np.full(next_cluster_id, 1e9)
-        for cid in active_clusters:
-            if cid != c1 and cid != c2:
-                new_dist = max(cluster_distances[c1, cid], cluster_distances[c2, cid])
-                new_distances[cid] = new_dist
-
-        if next_cluster_id > cluster_distances.shape[0]:
-            new_matrix = np.full((next_cluster_id + 10, next_cluster_id + 10), 1e9)
-            new_matrix[:cluster_distances.shape[0], :cluster_distances.shape[1]] = cluster_distances
-            cluster_distances = new_matrix
-
-        for cid in active_clusters:
-            if cid != c1 and cid != c2:
-                cluster_distances[new_id, cid] = new_distances[cid]
-                cluster_distances[cid, new_id] = new_distances[cid]
-
-        del active_clusters[c1]
-        del active_clusters[c2]
-        active_clusters[new_id] = new_cluster
-
-    return list(active_clusters.values())
-
-def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
-    lines = []
-    connector = "└── " if is_last else "├── "
-
-    if node.get('is_leaf', False):
-        lines.append(f"{prefix}{connector}[Worker {node['name']}] Nodes: {list(node['nodes'])}")
-        sub_prefix = prefix + ("    " if is_last else "│   ")
-        lines.append(f"{sub_prefix}-> Semantic Mapping: {node['semantic_mapping']}")
-    else:
-        lines.append(f"{prefix}{connector}[{node['name']}] (Ultrametric Radius: {node['ultrametric_radius']:.4f})")
-        sub_prefix = prefix + ("    " if is_last else "│   ")
-        for i, child in enumerate(node['children']):
-            lines.extend(_format_ultrametric_tree(child, depth + 1, i == len(node['children']) - 1, sub_prefix))
-    return lines
-
-def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
-    num_committees = len(valid_committees)
-    if num_committees == 0:
-        return []
-
-    active_clusters = {i: committee_details[i] for i in range(num_committees)}
-    dist_matrix = np.full((num_committees, num_committees), 1e9)
-
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
@@ -195,6 +83,7 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         for j in range(i + 1, num_committees):
             c_j_indices = valid_committees[j]
 
+            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
             w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
 
             non_zero_weights = w_between[np.abs(w_between) > 0]
@@ -211,21 +100,29 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
 
     while len(active_clusters) > 1:
         active_ids = list(active_clusters.keys())
-        min_dist = 1e10
-        merge_pair = None
 
-        for i_idx in range(len(active_ids)):
-            for j_idx in range(i_idx + 1, len(active_ids)):
-                c1 = active_ids[i_idx]
-                c2 = active_ids[j_idx]
-                if cluster_distances[c1, c2] < min_dist:
-                    min_dist = cluster_distances[c1, c2]
-                    merge_pair = (c1, c2)
+        # Optimized Minimum Pairwise Distance Search
+        # Using np.argmin over an appropriately masked cluster_distances slice
+        # is computationally much cheaper than a Python nested for loop.
+        ids = np.array(active_ids)
+        sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
-        if merge_pair is None or min_dist >= 1e9:
+        # Only check upper triangle (excluding diagonal) to find min
+        upper_indices = np.triu_indices(len(ids), k=1)
+        if upper_indices[0].size == 0:
             break
 
-        c1, c2 = merge_pair
+        distances = sub_matrix[upper_indices]
+        min_idx = np.argmin(distances)
+        min_dist = distances[min_idx]
+
+        if min_dist >= 1e9:
+            break
+
+        # Map back to original active IDs
+        c1 = ids[upper_indices[0][min_idx]]
+        c2 = ids[upper_indices[1][min_idx]]
+
         new_id = next_cluster_id
         next_cluster_id += 1
 
@@ -290,8 +187,6 @@ def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
             lines.extend(_format_ultrametric_tree(child, depth + 1, i == len(node['children']) - 1, sub_prefix))
     return lines
 
-
-from core.engine import PredictiveEnergeticEngine
 
 class QISAgent:
     """
@@ -465,8 +360,8 @@ class QISAgent:
             committee_name = f"{greek_alphabet[name_idx]}"
 
             input_drivers = []
-            if getattr(self, 'input_ids', None) is not None:
-                input_tensor = torch.tensor(self.input_ids, dtype=torch.long, device=self.engine.device)
+            if getattr(self, 'input_indices', None) is not None:
+                input_tensor = self.input_indices
                 c_tensor = torch.tensor(c_indices, dtype=torch.long, device=self.engine.device)
                 # Use advanced indexing instead of meshgrid
                 idx_c = c_tensor.unsqueeze(1)
@@ -482,7 +377,7 @@ class QISAgent:
 
                 for idx, w_val in zip(top_indices, top_w_vals):
                     if abs(w_val) > 0.01:
-                        original_input_node = self.input_ids[idx]
+                        original_input_node = self.input_indices[idx].item()
                         input_drivers.append(f"{original_input_node} (w={w_val:.2f})")
 
             semantic_mapping = f"Driven by Inputs {{{', '.join(input_drivers)}}}" if input_drivers else "Latent abstraction"

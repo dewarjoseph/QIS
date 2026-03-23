@@ -1,6 +1,0 @@
-Benchmarking nudge_force allocation inside step function:
---------------------------------------------------
-Using device: cpu
-Nodes:  100 | Avg Time per Settle (80 steps): 29.268 ms | Avg Time per Step: 365.848 us
-Nodes:  500 | Avg Time per Settle (80 steps): 28.324 ms | Avg Time per Step: 354.055 us
-Nodes: 1000 | Avg Time per Settle (80 steps): 47.340 ms | Avg Time per Step: 591.748 us

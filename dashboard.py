@@ -2,6 +2,7 @@ import streamlit as st
 import os
 import re
 import subprocess
+import sys
 import requests
 import time
 from PIL import Image
@@ -97,7 +98,13 @@ with tab1:
             with open("baseline_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No baseline benchmark found. Run the simulation to generate initial performance data.")
+            st.info("No baseline benchmark found.")
+            if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
+                with st.spinner("Running baseline benchmark (may take a moment)..."):
+                    result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                    if result.returncode != 0:
+                        st.error("Failed to generate baseline benchmark.")
+                st.rerun()
 
     with col_b2:
         st.subheader("Optimized Benchmark")
@@ -105,7 +112,13 @@ with tab1:
             with open("optimized_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No optimized benchmark found. Run the auto-optimizer to generate optimized performance data.")
+            st.info("No optimized benchmark found.")
+            if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
+                with st.spinner("Running optimized benchmark (may take a moment)..."):
+                    result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                    if result.returncode != 0:
+                        st.error("Failed to generate optimized benchmark.")
+                st.rerun()
 
 # --- TAB 2: Visualizations (Gallery) ---
 with tab2:

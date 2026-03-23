@@ -3,6 +3,7 @@ import requests
 import sys
 import time
 import logging
+import config
 from sentence_transformers import SentenceTransformer
 from transformers import pipeline
 
@@ -10,6 +11,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 SERVER_URL = "http://127.0.0.1:8000"
+HEADERS = {"X-API-Key": config.API_KEY}
 
 class Colors:
     HEADER = '\033[95m'
@@ -61,7 +63,7 @@ def main():
         # Convert to 384-d tensor and send to GPU Server
         embedding = embedding_model.encode(user_text)
         try:
-            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding.tolist()})
+            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding.tolist()}, headers=HEADERS)
         except requests.exceptions.ConnectionError:
             print(f"{Colors.FAIL}[Error: Cannot connect to train_server. Is it running?]{Colors.ENDC}")
             continue
@@ -79,7 +81,7 @@ def main():
             spinner_idx = (spinner_idx + 1) % len(spinner_chars)
 
             try:
-                resp = requests.get(f"{SERVER_URL}/grammar")
+                resp = requests.get(f"{SERVER_URL}/grammar", headers=HEADERS)
                 if resp.status_code == 200:
                     data = resp.json()
                     if data and data.get("grammar"):

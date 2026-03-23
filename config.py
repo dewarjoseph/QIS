@@ -2,6 +2,10 @@
 config.py
 Hyperparameters for the Predictive Energetic Topology
 """
+import os
+
+# Security
+API_KEY = os.getenv("API_KEY", "dev-secret-key")
 
 # Node Physics & Integration
 DT_INFERENCE = 0.05          # Time step for state dynamics (differential equation integration)

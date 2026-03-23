@@ -3,6 +3,7 @@ import asyncio
 from fastapi.testclient import TestClient
 from train_server import app, embedding_queue
 import train_server
+import config
 
 class TestTrainServer(unittest.TestCase):
     """
@@ -14,6 +15,7 @@ class TestTrainServer(unittest.TestCase):
     def setUp(self):
         # Create a clean TestClient for each test
         self.client = TestClient(app)
+        self.headers = {"X-API-Key": config.API_KEY}
 
         # Reset the global state between tests
         # Empty the embedding queue
@@ -32,7 +34,7 @@ class TestTrainServer(unittest.TestCase):
         and correctly enqueues it for background processing.
         """
         payload = {"embedding": [0.1, 0.2, 0.3, 0.4]}
-        response = self.client.post("/inject", json=payload)
+        response = self.client.post("/inject", json=payload, headers=self.headers)
 
         # 1. Verify HTTP Layer
         self.assertEqual(response.status_code, 202)
@@ -53,7 +55,7 @@ class TestTrainServer(unittest.TestCase):
         when provided with an invalid payload (missing required fields).
         """
         invalid_payload = {"not_an_embedding": [1, 2, 3]}
-        response = self.client.post("/inject", json=invalid_payload)
+        response = self.client.post("/inject", json=invalid_payload, headers=self.headers)
 
         # FastAPI/Pydantic should catch this automatically
         self.assertEqual(response.status_code, 422)
@@ -66,7 +68,7 @@ class TestTrainServer(unittest.TestCase):
         3. Resets the grammar to None after it has been consumed.
         """
         # 1. Check initial state
-        response = self.client.get("/grammar")
+        response = self.client.get("/grammar", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"grammar": None})
 
@@ -75,13 +77,27 @@ class TestTrainServer(unittest.TestCase):
         train_server.LATEST_GRAMMAR = test_grammar
 
         # 3. Check that it returns the grammar
-        response = self.client.get("/grammar")
+        response = self.client.get("/grammar", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"grammar": test_grammar})
 
         # 4. Verify it was cleared after consumption
-        response = self.client.get("/grammar")
+        response = self.client.get("/grammar", headers=self.headers)
         self.assertEqual(response.json(), {"grammar": None})
+
+    def test_unauthorized_access(self):
+        """
+        Verify that requests without a valid API key are rejected.
+        """
+        payload = {"embedding": [0.1]}
+
+        # 1. No header
+        response = self.client.post("/inject", json=payload)
+        self.assertEqual(response.status_code, 403)
+
+        # 2. Wrong key
+        response = self.client.get("/grammar", headers={"X-API-Key": "wrong-key"})
+        self.assertEqual(response.status_code, 403)
 
     def test_404_routing(self):
         """Verify that accessing non-existent endpoints returns 404."""

@@ -5,10 +5,12 @@ import subprocess
 import requests
 import time
 from PIL import Image
+import config
 
 st.set_page_config(page_title="QIS Dashboard", layout="wide", initial_sidebar_state="expanded")
 
 SERVER_URL = os.getenv("SERVER_URL", "http://127.0.0.1:8000")
+HEADERS = {"X-API-Key": config.API_KEY}
 
 # ---------------------------------------------------------
 # Helper Functions for Config Tuning
@@ -188,7 +190,7 @@ with tab4:
         embedding = embedder.encode(prompt).tolist()
 
         try:
-            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding})
+            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding}, headers=HEADERS)
         except requests.exceptions.ConnectionError:
             st.error("Cannot connect to train_server. Please start the Train Server from the Control Panel.")
             st.stop()
@@ -198,7 +200,7 @@ with tab4:
             grammar_text = ""
             for _ in range(45):
                 try:
-                    resp = requests.get(f"{SERVER_URL}/grammar")
+                    resp = requests.get(f"{SERVER_URL}/grammar", headers=HEADERS)
                     if resp.status_code == 200:
                         data = resp.json()
                         if data and data.get("grammar"):

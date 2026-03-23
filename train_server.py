@@ -3,14 +3,15 @@ import logging
 import os
 import torch
 import numpy as np
-from fastapi import FastAPI, status
+from fastapi import FastAPI, status, Security, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security.api_key import APIKeyHeader
 from pydantic import BaseModel
 from typing import List, Optional
 
+import config
 from core.viz import plot_network_topology
 from core.agent import QISAgent
-import config
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -32,6 +33,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Security: API Key Authentication
+API_KEY_NAME = "X-API-Key"
+api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
+
+async def get_api_key(api_key_header: str = Security(api_key_header)):
+    if api_key_header == config.API_KEY:
+        return api_key_header
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Could not validate API Key"
+    )
 
 # Global Variables
 LATEST_GRAMMAR: Optional[str] = None
@@ -104,12 +117,12 @@ async def background_processing_loop():
         await asyncio.sleep(0.01)
 
 @app.post("/inject", status_code=status.HTTP_202_ACCEPTED)
-async def inject_embedding(data: EmbeddingData):
+async def inject_embedding(data: EmbeddingData, api_key: str = Depends(get_api_key)):
     await embedding_queue.put(data.embedding)
     return {"status": "Accepted"}
 
 @app.get("/grammar")
-async def get_grammar():
+async def get_grammar(api_key: str = Depends(get_api_key)):
     global LATEST_GRAMMAR
     if LATEST_GRAMMAR is not None:
         grammar = LATEST_GRAMMAR

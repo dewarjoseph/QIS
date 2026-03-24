@@ -12,50 +12,47 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     Identifies connected components (Committees) of nodes 
     connected by strong lambda-edges using GPU-resident Batched Label Propagation using batched label propagation on the GPU.
     """
-    N = W.shape[0]
-
     # 1. Masking Non-Cold Nodes
     # Using internal_energy[0] assuming batch_size=1 during active inference
     energy_1d = internal_energy[0] if internal_energy.dim() == 2 else internal_energy
-    is_cold = (energy_1d < cold_threshold).float()
+    is_cold = energy_1d < cold_threshold
 
-    # 2. Adjacency Construction
+    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0]
+
+    if len(cold_indices) == 0:
+        return []
+
+    # 2. Adjacency Construction on the Cold Subgraph
     # Ensure symmetry and thresholding
-    adj = (torch.abs(W) > edge_threshold).float()
-    adj.fill_diagonal_(1.0)
+    idx1 = cold_indices.unsqueeze(1)
+    idx2 = cold_indices.unsqueeze(0)
+    W_cold = W[idx1, idx2]
 
-    # Mask out "hot" nodes so they don't participate in committees
-    adj = adj * is_cold.unsqueeze(0) * is_cold.unsqueeze(1)
+    adj_cold = (torch.abs(W_cold) > edge_threshold).float()
+    adj_cold.fill_diagonal_(1.0)
 
     # 3. Label Propagation
-    labels = torch.arange(N, device=W.device).float()
+    # Labels match the localized indices of the cold subgraph (0 to K-1)
+    labels = torch.arange(len(cold_indices), device=W.device).float()
 
     # Run until convergence
     while True:
-        # labels.unsqueeze(0) is (1, N)
-        # adj is (N, N)
-        # adj * labels.unsqueeze(0) broadcasts to (N, N)
-        new_labels = torch.max(adj * labels.unsqueeze(0), dim=1)[0]
+        # Multiply adj by labels. Labels broadcasts over the rows.
+        new_labels = torch.max(adj_cold * labels, dim=1)[0]
 
         if torch.equal(labels, new_labels):
             break
         labels = new_labels
 
     # 4. Extract Committees
-    # Only keep nodes that are "cold"
-    cold_indices = torch.nonzero(is_cold, as_tuple=True)[0]
-
-    # Group nodes by their converged label
-    # Use GPU unique to avoid item() loops
-    cold_labels = labels[cold_indices]
-    unique_labels = torch.unique(cold_labels)
+    unique_labels = torch.unique(labels)
 
     committees = []
 
     # We can bring the labels and indices to CPU *once*
     # to construct the final python lists for downstream formatting
     cold_indices_cpu = cold_indices.cpu().numpy()
-    cold_labels_cpu = cold_labels.cpu().numpy()
+    cold_labels_cpu = labels.cpu().numpy()
     unique_labels_cpu = unique_labels.cpu().numpy()
 
     for label in unique_labels_cpu:

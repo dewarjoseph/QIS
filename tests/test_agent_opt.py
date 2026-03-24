@@ -3,6 +3,8 @@ from unittest.mock import MagicMock, patch
 import sys
 import numpy as np
 
+import sys
+
 # Mocking modules not available
 import torch
 # Remove torch mock because isinstance(w, torch.Tensor) requires a real class, not a mock object
@@ -10,6 +12,7 @@ import torch
 sys.modules['config'] = MagicMock()
 sys.modules['core.engine'] = MagicMock()
 
+import torch
 import core.agent
 
 class TestAgentOptimization(unittest.TestCase):

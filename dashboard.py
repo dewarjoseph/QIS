@@ -104,7 +104,8 @@ with tab1:
                     result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
                     if result.returncode != 0:
                         st.error("Failed to generate baseline benchmark.")
-                st.rerun()
+                    else:
+                        st.rerun()
 
     with col_b2:
         st.subheader("Optimized Benchmark")
@@ -118,7 +119,8 @@ with tab1:
                     result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
                     if result.returncode != 0:
                         st.error("Failed to generate optimized benchmark.")
-                st.rerun()
+                    else:
+                        st.rerun()
 
 # --- TAB 2: Visualizations (Gallery) ---
 with tab2:
@@ -136,6 +138,23 @@ with tab2:
 
     if not found_images:
         st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
+        col_g1, col_g2 = st.columns(2)
+        with col_g1:
+            if st.button("📊 Generate Baseline Plots", help="Executes the benchmark script to generate baseline visualizations.", key="gal_baseline"):
+                with st.spinner("Running baseline benchmark (may take a moment)..."):
+                    result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                    if result.returncode != 0:
+                        st.error("Failed to generate baseline benchmark.")
+                    else:
+                        st.rerun()
+        with col_g2:
+            if st.button("📈 Generate Optimized Plots", help="Executes the tuning script to generate optimized visualizations.", key="gal_optimized"):
+                with st.spinner("Running optimized benchmark (may take a moment)..."):
+                    result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                    if result.returncode != 0:
+                        st.error("Failed to generate optimized benchmark.")
+                    else:
+                        st.rerun()
     else:
         for img_path in found_images:
             # Create a clean, human-readable title from the filename

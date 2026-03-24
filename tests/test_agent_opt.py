@@ -4,7 +4,6 @@ import sys
 import numpy as np
 
 # Mocking modules not available
-sys.modules['torch'] = MagicMock()
 sys.modules['config'] = MagicMock()
 sys.modules['core.engine'] = MagicMock()
 

@@ -4,7 +4,9 @@ import sys
 import numpy as np
 
 # Mocking modules not available
-sys.modules['torch'] = MagicMock()
+import torch
+# Remove torch mock because isinstance(w, torch.Tensor) requires a real class, not a mock object
+# sys.modules['torch'] = MagicMock()
 sys.modules['config'] = MagicMock()
 sys.modules['core.engine'] = MagicMock()
 

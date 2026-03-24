@@ -3,11 +3,13 @@ from unittest.mock import MagicMock, patch
 import sys
 import numpy as np
 
+import sys
+
 # Mocking modules not available
-sys.modules['torch'] = MagicMock()
 sys.modules['config'] = MagicMock()
 sys.modules['core.engine'] = MagicMock()
 
+import torch
 import core.agent
 
 class TestAgentOptimization(unittest.TestCase):

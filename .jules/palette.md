@@ -32,3 +32,7 @@
 ## 2026-03-20 - [Non-Disruptive Feedback for Transient Actions]
 **Learning:** Using persistent, layout-shifting notification components (like `st.success`) for frequent, ephemeral actions (e.g., triggering background processes or saving config) disrupts the user's flow by causing vertical layout jitter and cluttering the UI until manually dismissed.
 **Action:** Always prefer non-blocking, auto-dismissing toast notifications (`st.toast`) over persistent inline success messages for transient confirmations to maintain a stable, reactive interface.
+
+## 2026-03-22 - [Graceful Error Handling in Streamlit Background Processes]
+**Learning:** In Streamlit applications, when background operations are triggered by buttons (e.g., executing scripts via `subprocess.run`), unconditionally calling `st.rerun()` afterward immediately refreshes the page state. If an error occurred and a user-facing error message is generated, the reload happens so fast that the message is instantly wiped from the screen before the user can read it, leading to a confusing and broken UX.
+**Action:** Always conditionally call `st.rerun()` only upon successful execution of the background task (e.g., checking `returncode == 0`). If an error occurs, halt the rerun and gracefully display the error using `st.error()` so the user is informed of the failure.

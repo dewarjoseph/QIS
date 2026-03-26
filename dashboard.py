@@ -214,7 +214,6 @@ with tab4:
         # Display user message
         with st.chat_message("user"):
             st.markdown(prompt)
-        st.session_state.chat_messages.append({"role": "user", "content": prompt})
 
         embedder = get_embedder()
         embedding = embedder.encode(prompt).tolist()
@@ -224,6 +223,8 @@ with tab4:
         except requests.exceptions.ConnectionError:
             st.error("Cannot connect to train_server. Please start the Train Server from the Control Panel.")
             st.stop()
+
+        st.session_state.chat_messages.append({"role": "user", "content": prompt})
 
         with st.spinner("Matrix absorbing data..."):
             grammar_found = False

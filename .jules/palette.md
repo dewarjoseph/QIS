@@ -36,3 +36,7 @@
 ## 2026-03-22 - [Graceful Error Handling in Streamlit Background Processes]
 **Learning:** In Streamlit applications, when background operations are triggered by buttons (e.g., executing scripts via `subprocess.run`), unconditionally calling `st.rerun()` afterward immediately refreshes the page state. If an error occurred and a user-facing error message is generated, the reload happens so fast that the message is instantly wiped from the screen before the user can read it, leading to a confusing and broken UX.
 **Action:** Always conditionally call `st.rerun()` only upon successful execution of the background task (e.g., checking `returncode == 0`). If an error occurs, halt the rerun and gracefully display the error using `st.error()` so the user is informed of the failure.
+
+## 2026-03-23 - [Preventing False Positives in Chat UI State]
+**Learning:** Appending user inputs to the global session state history *before* verifying successful transmission to the backend causes the UI to reflect a false reality if the network request fails. This leads to user confusion when they reload and see messages that were never actually processed.
+**Action:** Always append user messages to the session state chat history *after* the backend request succeeds, ensuring the UI accurately reflects the true state of the system.

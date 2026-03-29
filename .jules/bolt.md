@@ -49,3 +49,7 @@
 ## 2025-03-09 - [Eliminate intermediate allocations in masked tensor assignments]
 **Learning:** In continuous physics engines running thousands of loop cycles, `tensor.copy_(torch.where(mask, a, b))` creates a temporary intermediary tensor for the result of `torch.where` before copying it over. Although `copy_` reuses the original tensor's memory block, the intermediate allocation overhead still exists.
 **Action:** Replace `tensor.copy_(torch.where(mask, a, b))` with `torch.where(mask, a, b, out=tensor)` to evaluate the condition and perform the assignment directly into the target memory in a single step. Profiling shows this reduces execution time of the masked assignment by nearly 50% for large tensors.
+
+## 2026-03-09 - [Avoid Python loops for graph edge segment generation in Matplotlib]
+**Learning:** In the visualization logic (`plot_network_topology`), extracting edge segments via nested Python loops over an adjacency matrix (`O(N^2)`) is exceptionally slow for large graphs. The overhead from iterating over `N^2` items purely in Python just to append coordinates to a list degrades performance horribly (e.g. over a second for 1000 nodes vs milliseconds vectorized).
+**Action:** Replace nested loops that generate start/end coordinate segments with vectorized `np.triu_indices` and `np.stack` to filter out non-zero edges and build `LineCollection` segments entirely in C.

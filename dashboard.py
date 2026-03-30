@@ -264,6 +264,15 @@ with tab5:
     st.markdown("This tab projects the exact, mathematically derived topological structures ('dark matter vectors') formed by the core physics engine into a human-readable 3D format.")
 
     latent_path = "latent_state.npz"
+
+    if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
+        with st.spinner("Synthesizing structural grammar..."):
+            result = subprocess.run([sys.executable, "mock_generator.py"], capture_output=True)
+        if result.returncode != 0:
+            st.error("Failed to synthesize synthetic structural grammar.")
+        else:
+            st.rerun()
+
     if not os.path.exists(latent_path):
         st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or generate a synthetic structure below.")
 

@@ -36,9 +36,12 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     labels = torch.arange(len(cold_indices), device=W.device).float()
 
     # Run until convergence
+    temp_adj_labels = torch.empty_like(adj_cold, dtype=labels.dtype)
     while True:
         # Multiply adj by labels. Labels broadcasts over the rows.
-        new_labels = torch.max(adj_cold * labels, dim=1)[0]
+        # Use out=temp_adj_labels to avoid allocating a new N^2 tensor on every iteration
+        torch.mul(adj_cold, labels, out=temp_adj_labels)
+        new_labels = torch.max(temp_adj_labels, dim=1)[0]
 
         if torch.equal(labels, new_labels):
             break

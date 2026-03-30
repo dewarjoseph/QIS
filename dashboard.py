@@ -99,13 +99,14 @@ with tab1:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
             st.info("No baseline benchmark found.")
-            if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
-                with st.spinner("Running baseline benchmark (may take a moment)..."):
-                    result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
-                    if result.returncode != 0:
-                        st.error("Failed to generate baseline benchmark.")
-                    else:
-                        st.rerun()
+
+        if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
+            with st.spinner("Running baseline benchmark (may take a moment)..."):
+                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                if result.returncode != 0:
+                    st.error("Failed to generate baseline benchmark.")
+                else:
+                    st.rerun()
 
     with col_b2:
         st.subheader("Optimized Benchmark")
@@ -114,13 +115,14 @@ with tab1:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
             st.info("No optimized benchmark found.")
-            if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
-                with st.spinner("Running optimized benchmark (may take a moment)..."):
-                    result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
-                    if result.returncode != 0:
-                        st.error("Failed to generate optimized benchmark.")
-                    else:
-                        st.rerun()
+
+        if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
+            with st.spinner("Running optimized benchmark (may take a moment)..."):
+                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                if result.returncode != 0:
+                    st.error("Failed to generate optimized benchmark.")
+                else:
+                    st.rerun()
 
 # --- TAB 2: Visualizations (Gallery) ---
 with tab2:
@@ -136,25 +138,26 @@ with tab2:
 
     found_images = [img for img in images_to_show if os.path.exists(img)]
 
+    col_g1, col_g2 = st.columns(2)
+    with col_g1:
+        if st.button("📊 Generate Baseline Plots", help="Executes the benchmark script to generate baseline visualizations.", key="gal_baseline"):
+            with st.spinner("Running baseline benchmark (may take a moment)..."):
+                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                if result.returncode != 0:
+                    st.error("Failed to generate baseline benchmark.")
+                else:
+                    st.rerun()
+    with col_g2:
+        if st.button("📈 Generate Optimized Plots", help="Executes the tuning script to generate optimized visualizations.", key="gal_optimized"):
+            with st.spinner("Running optimized benchmark (may take a moment)..."):
+                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                if result.returncode != 0:
+                    st.error("Failed to generate optimized benchmark.")
+                else:
+                    st.rerun()
+
     if not found_images:
         st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
-        col_g1, col_g2 = st.columns(2)
-        with col_g1:
-            if st.button("📊 Generate Baseline Plots", help="Executes the benchmark script to generate baseline visualizations.", key="gal_baseline"):
-                with st.spinner("Running baseline benchmark (may take a moment)..."):
-                    result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
-                    if result.returncode != 0:
-                        st.error("Failed to generate baseline benchmark.")
-                    else:
-                        st.rerun()
-        with col_g2:
-            if st.button("📈 Generate Optimized Plots", help="Executes the tuning script to generate optimized visualizations.", key="gal_optimized"):
-                with st.spinner("Running optimized benchmark (may take a moment)..."):
-                    result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
-                    if result.returncode != 0:
-                        st.error("Failed to generate optimized benchmark.")
-                    else:
-                        st.rerun()
     else:
         for img_path in found_images:
             # Create a clean, human-readable title from the filename
@@ -263,14 +266,16 @@ with tab5:
     latent_path = "latent_state.npz"
     if not os.path.exists(latent_path):
         st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or generate a synthetic structure below.")
-        if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
-            with st.spinner("Synthesizing structural grammar..."):
-                result = subprocess.run([sys.executable, "mock_generator.py"], capture_output=True)
-            if result.returncode != 0:
-                st.error("Failed to synthesize synthetic structural grammar.")
-            else:
-                st.rerun()
-    else:
+
+    if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
+        with st.spinner("Synthesizing structural grammar..."):
+            result = subprocess.run([sys.executable, "mock_generator.py"], capture_output=True)
+        if result.returncode != 0:
+            st.error("Failed to synthesize synthetic structural grammar.")
+        else:
+            st.rerun()
+
+    if os.path.exists(latent_path):
         try:
             latent_data = np.load(latent_path)
 

@@ -39,6 +39,7 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     temp = torch.empty_like(adj_cold)
 
     # Run until convergence
+    temp_adj_labels = torch.empty_like(adj_cold, dtype=labels.dtype)
     while True:
         # Multiply adj by labels. Labels broadcasts over the rows.
         # Done in-place into `temp` to avoid memory allocation latency

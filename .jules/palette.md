@@ -41,6 +41,9 @@
 **Learning:** Appending user inputs to the global session state history *before* verifying successful transmission to the backend causes the UI to reflect a false reality if the network request fails. This leads to user confusion when they reload and see messages that were never actually processed.
 **Action:** Always append user messages to the session state chat history *after* the backend request succeeds, ensuring the UI accurately reflects the true state of the system.
 
+## 2026-03-24 - [Avoid Trapping Primary Actions in Empty States]
+**Learning:** In Streamlit UIs, placing primary action buttons (like data generation or benchmark running) inside empty-state conditionals (e.g., `except FileNotFoundError` or `if not files:`) traps them. Once the initial content exists, the button disappears, preventing users from regenerating data or re-run workflows.
+**Action:** Always place primary action buttons outside of empty-state blocks to ensure users can continuously re-run workflows to regenerate data or plots.
 ## 2026-03-24 - [Avoid Trapped Buttons in Empty-State Conditionals]
 **Learning:** In Streamlit applications, placing action buttons (like data generation or benchmark running) inside empty-state conditionals (e.g., `except FileNotFoundError` or `if not files:`) creates a 'trapped button' anti-pattern. Once the data is generated and the empty state resolves, the button disappears, preventing users from rerunning the workflow to regenerate or update the data.
 **Action:** Always place primary action buttons outside and alongside empty-state conditionals to ensure they remain accessible regardless of the data's existence, allowing continuous user control.

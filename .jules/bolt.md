@@ -49,3 +49,7 @@
 ## 2025-03-09 - [Eliminate intermediate allocations in masked tensor assignments]
 **Learning:** In continuous physics engines running thousands of loop cycles, `tensor.copy_(torch.where(mask, a, b))` creates a temporary intermediary tensor for the result of `torch.where` before copying it over. Although `copy_` reuses the original tensor's memory block, the intermediate allocation overhead still exists.
 **Action:** Replace `tensor.copy_(torch.where(mask, a, b))` with `torch.where(mask, a, b, out=tensor)` to evaluate the condition and perform the assignment directly into the target memory in a single step. Profiling shows this reduces execution time of the masked assignment by nearly 50% for large tensors.
+
+## 2025-03-09 - [Avoid allocating memory with torch.mul in label propagation loops]
+**Learning:** In `core/agent.py`, the `_find_committees` label propagation loop iteratively updates `new_labels = torch.max(adj_cold * labels, dim=1)[0]` until convergence. The element-wise tensor multiplication `adj_cold * labels` explicitly allocates a full O(N^2) intermediary tensor during every loop iteration. For large subgraphs, this memory allocation latency severely impacts performance.
+**Action:** Pre-allocate an `out` tensor matching the shape of the adjacency matrix (`temp = torch.empty_like(adj_cold)`) before the loop. Perform the multiplication in-place using `torch.mul(adj_cold, labels, out=temp)` and calculate the maximum from `temp`. This reduces memory allocations to near-zero and significantly improves execution speed.

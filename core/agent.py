@@ -35,13 +35,16 @@ def _find_committees(W: torch.Tensor, internal_energy: torch.Tensor, cold_thresh
     # Labels match the localized indices of the cold subgraph (0 to K-1)
     labels = torch.arange(len(cold_indices), device=W.device).float()
 
+    # Pre-allocate temp tensor to avoid O(N^2) memory allocation on every iteration
+    temp = torch.empty_like(adj_cold)
+
     # Run until convergence
     temp_adj_labels = torch.empty_like(adj_cold, dtype=labels.dtype)
     while True:
         # Multiply adj by labels. Labels broadcasts over the rows.
-        # Use out=temp_adj_labels to avoid allocating a new N^2 tensor on every iteration
-        torch.mul(adj_cold, labels, out=temp_adj_labels)
-        new_labels = torch.max(temp_adj_labels, dim=1)[0]
+        # Done in-place into `temp` to avoid memory allocation latency
+        torch.mul(adj_cold, labels, out=temp)
+        new_labels = torch.max(temp, dim=1)[0]
 
         if torch.equal(labels, new_labels):
             break

@@ -102,27 +102,32 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
     # Prepare figure
     fig, ax = plt.subplots(figsize=(12, 12))
 
-    # Separate edges into standard and strong (λ-connections)
-    standard_segments = []
-    strong_segments = []
+    # Separate edges into standard and strong (λ-connections) using vectorized operations
+    # avoiding O(N^2) python loops
+    row, col = np.triu_indices(n_nodes, k=1)
+    weights = W_np[row, col]
 
-    for i in range(n_nodes):
-        for j in range(i + 1, n_nodes):
-            weight = W_np[i, j]
-            if abs(weight) > 0.0:
-                segment = [pos[i], pos[j]]
-                if abs(weight) >= 0.8:
-                    strong_segments.append(segment)
-                else:
-                    standard_segments.append(segment)
+    non_zero_mask = np.abs(weights) > 0.0
+    valid_row = row[non_zero_mask]
+    valid_col = col[non_zero_mask]
+    valid_weights = weights[non_zero_mask]
+
+    strong_mask = np.abs(valid_weights) >= 0.8
+    std_mask = ~strong_mask
+
+    # Pre-allocate segments array instead of python lists
+    valid_segments = np.stack((pos[valid_row], pos[valid_col]), axis=1)
+
+    strong_segments = valid_segments[strong_mask]
+    standard_segments = valid_segments[std_mask]
 
     # Draw standard edges
-    if standard_segments:
+    if len(standard_segments) > 0:
         lc_std = LineCollection(standard_segments, linewidths=1.0, alpha=0.5, linestyle='solid', colors='gray')
         ax.add_collection(lc_std)
 
     # Draw strong λ-connections
-    if strong_segments:
+    if len(strong_segments) > 0:
         lc_str = LineCollection(strong_segments, linewidths=2.5, alpha=0.8, linestyle='dashed', colors='black')
         ax.add_collection(lc_str)
 

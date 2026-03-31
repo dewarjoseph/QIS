@@ -98,7 +98,7 @@ with tab1:
             with open("baseline_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No baseline benchmark found.")
+            st.info("No baseline benchmark found. Click 'Generate Baseline' below to run the benchmark.")
 
         if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
             with st.spinner("Running baseline benchmark (may take a moment)..."):
@@ -114,7 +114,7 @@ with tab1:
             with open("optimized_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No optimized benchmark found.")
+            st.info("No optimized benchmark found. Click 'Generate Optimized' below to run the tuning script.")
 
         if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
             with st.spinner("Running optimized benchmark (may take a moment)..."):
@@ -157,7 +157,7 @@ with tab2:
                     st.rerun()
 
     if not found_images:
-        st.info("No visualizations generated yet. Run the engine or optimizers to generate plots.")
+        st.info("No visualizations generated yet. Click 'Generate Baseline Plots' or 'Generate Optimized Plots' above to generate visualizations.")
     else:
         for img_path in found_images:
             # Create a clean, human-readable title from the filename
@@ -265,16 +265,8 @@ with tab5:
 
     latent_path = "latent_state.npz"
 
-    if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
-        with st.spinner("Synthesizing structural grammar..."):
-            result = subprocess.run([sys.executable, "mock_generator.py"], capture_output=True)
-        if result.returncode != 0:
-            st.error("Failed to synthesize synthetic structural grammar.")
-        else:
-            st.rerun()
-
     if not os.path.exists(latent_path):
-        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or generate a synthetic structure below.")
+        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or click 'Generate Synthetic Data' below to create a synthetic structure.")
 
     if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
         with st.spinner("Synthesizing structural grammar..."):

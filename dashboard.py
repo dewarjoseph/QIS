@@ -77,14 +77,12 @@ with tab1:
     col1, col2 = st.columns(2)
     with col1:
         if st.button("Start Auto-Optimizer", use_container_width=True, help="Launches auto_optimizer.py in the background to tune hyperparameters."):
-            with st.spinner("Starting auto_optimizer.py..."):
-                subprocess.Popen(["python3", "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen([sys.executable, "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Auto-Optimizer triggered in the background!", icon="✅")
 
     with col2:
         if st.button("Start Train Server", use_container_width=True, help="Initializes the FastAPI backend to process continuous physics."):
-            with st.spinner("Starting train_server.py..."):
-                subprocess.Popen(["python3", "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen([sys.executable, "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Train Server started in the background!", icon="✅")
 
     st.divider()

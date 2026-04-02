@@ -70,6 +70,7 @@ class TestPredictiveEngine(unittest.TestCase):
         self.assertFalse(torch.allclose(initial_W, self.engine.W))
         self.assertGreater(shift, 0.0)
 
+    @unittest.skipIf(isinstance(torch.zeros(1), MagicMock), "Requires real PyTorch")
     def test_get_latent_energy_profile(self):
         """Verify that get_latent_energy_profile correctly exports the error tensor as a numpy array."""
         # Check if we are in a mocked or real environment

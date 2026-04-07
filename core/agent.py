@@ -112,7 +112,7 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
 
         # Only check upper triangle (excluding diagonal) to find min
         upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        if len(upper_indices[0]) == 0:
             break
 
         distances = sub_matrix[upper_indices]

@@ -172,16 +172,16 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                     momentum=self.momentum,
                 )
 
-                    # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
-                    # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
-                    outer_clamped = torch.outer(s_clamped[0], s_clamped[0])
-                    outer_free = torch.outer(s_free[0], s_free[0])
-                    dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
-                    dW_accum += dW.cpu().numpy()
+                # === CONTRASTIVE HEBBIAN WEIGHT DELTA ===
+                # dW = (1/beta) * (rho(s_c) @ rho(s_c)^T - rho(s_f) @ rho(s_f)^T)
+                outer_clamped = torch.outer(s_clamped[0], s_clamped[0])
+                outer_free = torch.outer(s_free[0], s_free[0])
+                dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
+                dW_accum += dW.cpu().numpy()
 
-                    # track loss
-                    out_free = s_free[0, self.output_ids].cpu().numpy()
-                    epoch_loss += float(np.sum((target_vals - out_free) ** 2))
+                # track loss
+                out_free = s_free[0, self.output_ids].cpu().numpy()
+                epoch_loss += float(np.sum((target_batch - out_free) ** 2))
 
                 # apply averaged weight update
                 dW_accum /= actual_bs

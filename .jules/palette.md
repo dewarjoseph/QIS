@@ -50,3 +50,6 @@
 ## 2024-05-24 - Do not trap primary action buttons in empty state conditionals
 **Learning:** Hiding primary action buttons (like "Generate Baseline") inside `except FileNotFoundError` or `if not files:` conditionals creates single-use workflows. Once the files are generated, the empty state disappears, along with the button, trapping the user and preventing them from re-running the action.
 **Action:** Always place primary actionable buttons outside of empty-state conditional blocks so they remain available for regenerating or updating data.
+## 2024-04-15 - Streamlit Spinner Flashing with Background Processes
+**Learning:** Wrapping non-blocking background processes (e.g., `subprocess.Popen`) in `st.spinner()` causes the spinner to flash briefly and falsely implies task completion.
+**Action:** Do not use `st.spinner()` for tasks intended to run in the background. Instead, use non-blocking notifications like `st.toast()` for accurate UI feedback.

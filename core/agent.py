@@ -81,22 +81,25 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    M = np.zeros((num_committees, w_matrix.shape[0]))
+    for i, c in enumerate(valid_committees):
+        M[i, c] = 1
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    W_abs = np.abs(w_matrix)
+    sum_weights = np.asarray(M @ W_abs @ M.T)
+    count_weights = np.asarray(M @ (W_abs > 0).astype(float) @ M.T)
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        mean_strength_matrix = sum_weights / count_weights
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    # Calculate distance for valid pairs
+    valid_pairs = (count_weights > 0) & (mean_strength_matrix > 0)
+    dist_matrix = np.where(valid_pairs, 1.0 / mean_strength_matrix, 1e9)
+
+    # Make symmetric and fill diagonal
+    dist_matrix = np.triu(dist_matrix, k=1)
+    dist_matrix = dist_matrix + dist_matrix.T
+    np.fill_diagonal(dist_matrix, 1e9)
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees

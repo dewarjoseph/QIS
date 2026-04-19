@@ -56,3 +56,7 @@
 ## 2025-03-09 - [Avoid allocating memory with torch.mul in label propagation loops]
 **Learning:** In `core/agent.py`, the `_find_committees` label propagation loop iteratively updates `new_labels = torch.max(adj_cold * labels, dim=1)[0]` until convergence. The element-wise tensor multiplication `adj_cold * labels` explicitly allocates a full O(N^2) intermediary tensor during every loop iteration. For large subgraphs, this memory allocation latency severely impacts performance.
 **Action:** Pre-allocate an `out` tensor matching the shape of the adjacency matrix (`temp = torch.empty_like(adj_cold)`) before the loop. Perform the multiplication in-place using `torch.mul(adj_cold, labels, out=temp)` and calculate the maximum from `temp`. This reduces memory allocations to near-zero and significantly improves execution speed.
+
+## 2026-03-09 - [Avoid O(N^2) nested Python loops and submatrix slicing when computing distances between node clusters]
+**Learning:** In `core/agent.py`, the `_build_ultrametric_tree` function iteratively extracts submatrices between all pairs of node clusters to compute their pairwise distance. This O(N^2) looping and slicing using `np.ix_` incurs significant overhead for large topologies and many clusters.
+**Action:** Replace nested Python loops and submatrix extraction with vectorized matrix multiplication. Create a mask matrix `M` assigning nodes to clusters, then calculate aggregated sum and counts simultaneously via `M @ np.abs(W) @ M.T`. This calculates interactions globally and vastly speeds up the distance computation.

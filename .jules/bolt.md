@@ -56,3 +56,7 @@
 ## 2025-03-09 - [Avoid allocating memory with torch.mul in label propagation loops]
 **Learning:** In `core/agent.py`, the `_find_committees` label propagation loop iteratively updates `new_labels = torch.max(adj_cold * labels, dim=1)[0]` until convergence. The element-wise tensor multiplication `adj_cold * labels` explicitly allocates a full O(N^2) intermediary tensor during every loop iteration. For large subgraphs, this memory allocation latency severely impacts performance.
 **Action:** Pre-allocate an `out` tensor matching the shape of the adjacency matrix (`temp = torch.empty_like(adj_cold)`) before the loop. Perform the multiplication in-place using `torch.mul(adj_cold, labels, out=temp)` and calculate the maximum from `temp`. This reduces memory allocations to near-zero and significantly improves execution speed.
+
+## 2026-04-21 - [Optimize implicit memory allocations in high-frequency torch.tanh calls]
+**Learning:** Functions like `torch.tanh` implicitly allocate a new PyTorch tensor to hold the result on every call. In high-frequency inner loops (e.g., `step_inference` running thousands of times per second), allocating and de-allocating memory continuously creates immense CPU/GPU latency.
+**Action:** Pre-allocate a zero tensor of matching shape (`self.activations = torch.zeros_like(self.state)`) in `__init__`, and use the `out=` parameter (`torch.tanh(self.state, out=self.activations)`) to reuse the memory buffer in-place on every loop iteration, bypassing Python/PyTorch memory allocation overhead entirely.

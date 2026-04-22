@@ -81,22 +81,31 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    # Vectorized computation of distance matrix to avoid O(N^2) submatrix slicing
+    N = w_matrix.shape[0]
+    M_float = np.zeros((num_committees, N), dtype=float)
+    for i, c_indices in enumerate(valid_committees):
+        M_float[i, c_indices] = 1.0
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    W_abs = np.abs(w_matrix)
+    W_mask = (W_abs > 0).astype(float)
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    sum_W = M_float @ W_abs @ M_float.T
+    count_W = M_float @ W_mask @ M_float.T
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    # Only upper triangle
+    upper_tri = np.triu(np.ones((num_committees, num_committees), dtype=bool), k=1)
+    valid_edge_mask = (count_W > 0) & upper_tri
+
+    mean_strength = np.zeros_like(sum_W)
+    mean_strength[valid_edge_mask] = sum_W[valid_edge_mask] / count_W[valid_edge_mask]
+
+    positive_mask = (mean_strength > 0) & valid_edge_mask
+    dist_matrix[positive_mask] = 1.0 / mean_strength[positive_mask]
+
+    # Mirror to lower triangle
+    i_idx, j_idx = np.where(positive_mask)
+    dist_matrix[j_idx, i_idx] = dist_matrix[i_idx, j_idx]
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees

@@ -29,6 +29,10 @@ class PredictiveEnergeticEngine:
         self.state = torch.zeros(size, device=device, dtype=torch.float32)
         self.error = torch.zeros(size, device=device, dtype=torch.float32)
 
+        # Pre-allocated buffers for high-frequency inner loops
+        self._act_buffer = torch.zeros(size, device=device, dtype=torch.float32)
+        self._drho_buffer = torch.zeros(size, device=device, dtype=torch.float32)
+
         # Fisher Metric: Tracks temporal variance (plasticity dampening) for Epistemological extraction
         self.fisher_metric = torch.zeros(size, device=device, dtype=torch.float32)
 
@@ -45,11 +49,11 @@ class PredictiveEnergeticEngine:
         torch.where(input_mask, inputs, self.state, out=self.state)
 
         # 2. Forward Pass: Generate predictions
-        activations = torch.tanh(self.state)
+        torch.tanh(self.state, out=self._act_buffer)
 
         # 3. Calculate Local Thermodynamic Heat (Prediction Error)
         # In-place BLAS update: error = state - W @ activations
-        torch.addmv(self.state, self.W, activations, beta=1.0, alpha=-1.0, out=self.error)
+        torch.addmv(self.state, self.W, self._act_buffer, beta=1.0, alpha=-1.0, out=self.error)
 
         # Update Fisher Info (variance approximation)
         self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
@@ -58,9 +62,9 @@ class PredictiveEnergeticEngine:
         feedback_error = torch.mv(self.W.t(), self.error)
 
         # Inline _drho for reuse of activations: drho(x) = 1 - tanh(x)^2
-        # Use in-place square_(), neg_() and add_() to prevent allocation overhead
-        # Re-use feedback_error directly to save grad_x tensor allocation
-        feedback_error.mul_(activations.square_().neg_().add_(1.0)).neg_().add_(self.error)
+        # Copy to a separate buffer to avoid mutating _act_buffer which might be needed
+        self._drho_buffer.copy_(self._act_buffer).square_().neg_().add_(1.0)
+        feedback_error.mul_(self._drho_buffer).neg_().add_(self.error)
 
         # Prevent clamped nodes from changing their state using in-place fill
         feedback_error.masked_fill_(input_mask, 0.0)
@@ -79,17 +83,17 @@ class PredictiveEnergeticEngine:
         Applies continuous local plasticity (Symbiogenesis/Cooling).
         Weights adjust to absorb prediction error, minimizing future heat.
         """
-        activations = torch.tanh(self.state)
+        torch.tanh(self.state, out=self._act_buffer)
 
         # Update weights with thermal decay (forgetting factor)
         # equivalent to: self.W = self.W * (1 - decay) + lr * (error @ activation^T)
         # We use in-place BLAS rank-1 update (addr_) to avoid allocating O(N^2) dW tensor
-        self.W.addr_(self.error, activations, beta=1.0 - decay, alpha=lr)
+        self.W.addr_(self.error, self._act_buffer, beta=1.0 - decay, alpha=lr)
         self.W.fill_diagonal_(0)
 
         # Return analytically calculated average absolute weight change as a metric of structural plasticity
         # |dW|_1 / N^2 = (|error|_1 / N) * (|activations|_1 / N)
-        return (self.error.abs().mean() * activations.abs().mean()).item()
+        return (self.error.abs().mean() * self._act_buffer.abs().mean()).item()
 
     def get_latent_energy_profile(self):
         """Returns the current error (heat) map of the network."""

@@ -81,22 +81,33 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    # Vectorized connection strength calculation using boolean mask mapping
+    # M[i, j] is True if node j belongs to cluster i
+    M = np.zeros((num_committees, w_matrix.shape[0]), dtype=bool)
+    for i, c_indices in enumerate(valid_committees):
+        M[i, c_indices] = True
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    # Compute block sums of absolute weights between clusters
+    W_abs = np.abs(w_matrix)
+    W_blocks = M @ W_abs @ M.T
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    # Compute count of non-zero edges between clusters
+    W_nonzero = (W_abs > 0).astype(float)
+    W_count = M @ W_nonzero @ M.T
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    # Calculate mean strengths where edges exist
+    with np.errstate(divide='ignore', invalid='ignore'):
+        mean_strengths = W_blocks / W_count
+
+    # Filter out valid connections
+    valid_mask = (mean_strengths > 0) & (W_count > 0)
+
+    # Use only upper triangle to match original logic and avoid redundancy
+    upper_mask = np.triu(valid_mask, 1)
+    dist_matrix[upper_mask] = 1.0 / mean_strengths[upper_mask]
+
+    # Symmetrize the distance matrix
+    dist_matrix = np.minimum(dist_matrix, dist_matrix.T)
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees
@@ -107,7 +118,7 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         # Optimized Minimum Pairwise Distance Search
         # Using np.argmin over an appropriately masked cluster_distances slice
         # is computationally much cheaper than a Python nested for loop.
-        ids = np.array(active_ids)
+        ids = np.array(active_ids, dtype=int)
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
         # Only check upper triangle (excluding diagonal) to find min

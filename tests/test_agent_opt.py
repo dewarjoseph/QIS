@@ -44,7 +44,7 @@ class TestAgentOptimization(unittest.TestCase):
 
     def test_find_min_logic(self):
         # Directly test the new logic using np.triu_indices and np.argmin
-        ids = np.array([0, 1, 2])
+        ids = np.array([0, 1, 2], dtype=int)
         cluster_distances = np.array([
             [1e9, 5.0, 2.0],
             [5.0, 1e9, 8.0],

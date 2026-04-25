@@ -56,3 +56,10 @@
 ## 2025-03-09 - [Avoid allocating memory with torch.mul in label propagation loops]
 **Learning:** In `core/agent.py`, the `_find_committees` label propagation loop iteratively updates `new_labels = torch.max(adj_cold * labels, dim=1)[0]` until convergence. The element-wise tensor multiplication `adj_cold * labels` explicitly allocates a full O(N^2) intermediary tensor during every loop iteration. For large subgraphs, this memory allocation latency severely impacts performance.
 **Action:** Pre-allocate an `out` tensor matching the shape of the adjacency matrix (`temp = torch.empty_like(adj_cold)`) before the loop. Perform the multiplication in-place using `torch.mul(adj_cold, labels, out=temp)` and calculate the maximum from `temp`. This reduces memory allocations to near-zero and significantly improves execution speed.
+## 2025-04-25 - Efficient Matrix Masking Over `np.triu_indices`
+**Learning:** `np.triu_indices` carries allocation overhead and depends on legacy numpy `matrix` methods under the hood (`greater_equal.outer`), which causes mock test environments (where `matrix` support is stubbed or missing in `numpy` 2.4+) to fail.
+**Action:** Replace `np.triu_indices` with explicit vectorized boolean masks `mask = (np.arange(n).reshape(-1, 1) < np.arange(n))` and use `np.argmin` over `np.where(mask, sub_matrix, np.inf)` to find minimums in distance matrices.
+
+## 2025-04-25 - O(N^2) Vectorization with Subgraph Masks
+**Learning:** Nested Python loops slicing numpy sub-matrices for computing pairwise subgraph attributes are highly inefficient.
+**Action:** Always project subgraphs into a unified boolean block matrix `M` and use batched linear algebra (e.g. `M @ W @ M.T`) to instantly aggregate attributes across all subgraphs.

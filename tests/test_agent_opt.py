@@ -43,7 +43,7 @@ class TestAgentOptimization(unittest.TestCase):
         self.assertEqual(len(root['children']), 2)
 
     def test_find_min_logic(self):
-        # Directly test the new logic using np.triu_indices and np.argmin
+        # Directly test the new logic avoiding np.triu_indices
         ids = np.array([0, 1, 2])
         cluster_distances = np.array([
             [1e9, 5.0, 2.0],
@@ -52,13 +52,17 @@ class TestAgentOptimization(unittest.TestCase):
         ])
 
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
-        upper_indices = np.triu_indices(len(ids), k=1)
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        n = sub_matrix.shape[0]
+        mask = (np.arange(n).reshape(-1, 1) < np.arange(n))
 
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        masked_sub_matrix = np.where(mask, sub_matrix, np.inf)
+        flat_min_idx = np.argmin(masked_sub_matrix)
+
+        min_r, min_c = np.unravel_index(flat_min_idx, sub_matrix.shape)
+        min_dist = sub_matrix[min_r, min_c]
+
+        c1 = ids[min_r]
+        c2 = ids[min_c]
 
         self.assertEqual(min_dist, 2.0)
         self.assertEqual(set([c1, c2]), {0, 2})

@@ -81,22 +81,28 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    num_nodes = w_matrix.shape[0]
+    M = np.zeros((num_committees, num_nodes), dtype=bool)
+    for i, c_indices in enumerate(valid_committees):
+        M[i, c_indices] = True
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    # Vectorized computation of mean absolute weights between clusters
+    w_abs = np.abs(w_matrix)
+    # Number of connections between cluster i and j is the dot product of their masks
+    count_matrix = M.astype(int) @ (w_abs > 0).astype(int) @ M.T.astype(int)
+    # Sum of absolute weights between cluster i and j
+    sum_matrix = M.astype(float) @ w_abs @ M.T.astype(float)
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    # Avoid division by zero
+    valid_pairs = count_matrix > 0
+    mean_strength = np.zeros_like(sum_matrix)
+    mean_strength[valid_pairs] = sum_matrix[valid_pairs] / count_matrix[valid_pairs]
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    valid_dist = mean_strength > 0
+    dist_matrix[valid_dist] = 1.0 / mean_strength[valid_dist]
+
+    # Ensure diagonal is set properly
+    np.fill_diagonal(dist_matrix, 1e9)
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees
@@ -111,20 +117,23 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
         # Only check upper triangle (excluding diagonal) to find min
-        upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        n = len(ids)
+        if n <= 1:
             break
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        mask = np.arange(n).reshape(-1, 1) < np.arange(n)
+        masked_sub = np.where(mask, sub_matrix, np.inf)
+        flat_min_idx = np.argmin(masked_sub)
+
+        r, c = divmod(flat_min_idx, n)
+        min_dist = masked_sub[r, c]
 
         if min_dist >= 1e9:
             break
 
         # Map back to original active IDs
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        c1 = ids[r]
+        c2 = ids[c]
 
         new_id = next_cluster_id
         next_cluster_id += 1
@@ -216,6 +225,9 @@ class QISAgent:
         If y_data is provided, it clamps the output nodes (Supervised Mode).
         If y_data is None, it runs in Unsupervised Generative Mode.
         """
+        if x_data is None or len(x_data) == 0:
+            return None, None
+
         if not isinstance(x_data, torch.Tensor):
             x_tensor = torch.tensor(x_data, dtype=torch.float32, device=config.DEVICE)
         else:

@@ -50,3 +50,7 @@
 ## 2024-05-24 - Do not trap primary action buttons in empty state conditionals
 **Learning:** Hiding primary action buttons (like "Generate Baseline") inside `except FileNotFoundError` or `if not files:` conditionals creates single-use workflows. Once the files are generated, the empty state disappears, along with the button, trapping the user and preventing them from re-running the action.
 **Action:** Always place primary actionable buttons outside of empty-state conditional blocks so they remain available for regenerating or updating data.
+
+## 2026-03-24 - [Short Emoji Tab Labels for Streamlit]
+**Learning:** Long, verbose tab labels in Streamlit (like "Control Panel & Telemetry") often overflow on mobile devices or smaller screens, degrading the mobile user experience.
+**Action:** Always use short, concise tab labels prefixed with relevant emojis to improve visual hierarchy, scannability, and prevent mobile overflow.

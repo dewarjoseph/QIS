@@ -50,3 +50,7 @@
 ## 2024-05-24 - Do not trap primary action buttons in empty state conditionals
 **Learning:** Hiding primary action buttons (like "Generate Baseline") inside `except FileNotFoundError` or `if not files:` conditionals creates single-use workflows. Once the files are generated, the empty state disappears, along with the button, trapping the user and preventing them from re-running the action.
 **Action:** Always place primary actionable buttons outside of empty-state conditional blocks so they remain available for regenerating or updating data.
+
+## 2025-04-27 - [Emoji-Prefixed Tab Labels for Mobile UI]
+**Learning:** Verbose text labels for tabs (e.g., in `st.tabs`) cause significant layout issues and horizontal scrolling on mobile devices, breaking the visual hierarchy and hiding important navigation elements.
+**Action:** Always use short, concise, emoji-prefixed labels (e.g., `"🎛️ Controls"`, `"📊 Gallery"`) for Streamlit tabs. This micro-UX improvement prevents tab overflow, improves immediate visual recognition, and creates a much more scannable and touch-friendly interface for mobile users.

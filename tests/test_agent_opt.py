@@ -29,6 +29,9 @@ class TestAgentOptimization(unittest.TestCase):
         w_matrix[0, 2] = 0.5
         w_matrix[2, 0] = 0.5
 
+        # Test requires an actual array, not a matrix
+        w_matrix = np.array(w_matrix)
+
         # We need to mock torch.Tensor to numpy conversion
         # but since we're passing a numpy array to the function, it should work
         # as the function has: if isinstance(w_matrix, torch.Tensor): w_matrix = w_matrix.cpu().numpy()

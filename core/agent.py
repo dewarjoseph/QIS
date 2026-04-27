@@ -81,22 +81,34 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    # Avoid O(N^2) nested Python loops and NumPy submatrix slicing for distance matrices.
+    # Use vectorized matrix multiplication (M @ W @ M.T) to compute block aggregates efficiently.
+    M = np.zeros((num_committees, w_matrix.shape[0]), dtype=float)
+    for i, indices in enumerate(valid_committees):
+        M[i, indices] = 1.0
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    W_abs = np.abs(w_matrix)
+    W_mask = (W_abs > 0).astype(float)
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    sums = M @ W_abs @ M.T
+    counts = M @ W_mask @ M.T
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    # We only care about pairs where counts > 0
+    # Also we can only look at the upper triangle
+    sums_upper = np.triu(sums, k=1)
+    counts_upper = np.triu(counts, k=1)
+
+    valid = counts_upper > 0
+    mean_strengths = np.zeros_like(sums_upper)
+    mean_strengths[valid] = sums_upper[valid] / counts_upper[valid]
+
+    valid_dist = mean_strengths > 0
+
+    # Make symmetric
+    mean_strengths_sym = mean_strengths + mean_strengths.T
+    valid_dist_sym = valid_dist | valid_dist.T
+
+    dist_matrix[valid_dist_sym] = 1.0 / mean_strengths_sym[valid_dist_sym]
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees

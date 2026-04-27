@@ -22,8 +22,10 @@ class TestAgentStructure(unittest.TestCase):
         np.full.return_value = MagicMock()
         np.ix_.return_value = MagicMock()
         np.array.return_value = np.array([0, 1])
-        np.triu_indices.return_value = (np.array([0]), np.array([1]))
+        np.arange.return_value = MagicMock()
+        np.where.return_value = MagicMock()
         np.argmin.return_value = 0
+        np.unravel_index.return_value = (0, 1)
 
         # This is a bit brittle with full mocks but verifies no syntax errors and basic flow
         valid_committees = [[0, 1], [2, 3]]

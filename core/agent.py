@@ -110,21 +110,25 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         ids = np.array(active_ids)
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
-        # Only check upper triangle (excluding diagonal) to find min
-        upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        # ⚡ Bolt Optimization: Use vectorized boolean mask instead of np.triu_indices
+        # This avoids generating explicit coordinate arrays on every iteration,
+        # leading to faster execution and reduced overhead in hot loops.
+        n = len(ids)
+        mask = np.arange(n).reshape(-1, 1) < np.arange(n)
+        if not mask.any():
             break
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        masked_matrix = np.where(mask, sub_matrix, np.inf)
+        min_flat_idx = np.argmin(masked_matrix)
+        min_dist = masked_matrix.flat[min_flat_idx]
 
         if min_dist >= 1e9:
             break
 
         # Map back to original active IDs
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        r, c = divmod(int(min_flat_idx), n)
+        c1 = ids[r]
+        c2 = ids[c]
 
         new_id = next_cluster_id
         next_cluster_id += 1

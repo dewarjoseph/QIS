@@ -56,3 +56,7 @@
 ## 2025-03-09 - [Avoid allocating memory with torch.mul in label propagation loops]
 **Learning:** In `core/agent.py`, the `_find_committees` label propagation loop iteratively updates `new_labels = torch.max(adj_cold * labels, dim=1)[0]` until convergence. The element-wise tensor multiplication `adj_cold * labels` explicitly allocates a full O(N^2) intermediary tensor during every loop iteration. For large subgraphs, this memory allocation latency severely impacts performance.
 **Action:** Pre-allocate an `out` tensor matching the shape of the adjacency matrix (`temp = torch.empty_like(adj_cold)`) before the loop. Perform the multiplication in-place using `torch.mul(adj_cold, labels, out=temp)` and calculate the maximum from `temp`. This reduces memory allocations to near-zero and significantly improves execution speed.
+
+## 2025-03-09 - [Optimize np.triu_indices for Pairwise Distance Search]
+**Learning:** Using `np.triu_indices` creates significant overhead in hot loops when dealing with large sub-matrices because it dynamically allocates large index arrays. For finding minimums in upper triangles, boolean masking (`mask = np.arange(n).reshape(-1, 1) < np.arange(n)`) combined with `np.where(mask, matrix, np.inf)` and `np.argmin` avoids array allocation and executes significantly faster in distance matrix lookups.
+**Action:** Replace `np.triu_indices` with vectorized boolean masking and `np.argmin`/`np.unravel_index` when the sole purpose is to find minimums in matrix upper triangles in clustering or distance algorithms.

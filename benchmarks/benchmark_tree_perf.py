@@ -25,27 +25,27 @@ def benchmark():
             return 1e10, None
 
         ids = np.array(active_ids)
+        n_active = len(ids)
         # Extract sub-matrix of active distances
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
-        # We only care about the upper triangle (excluding diagonal)
-        # k=1 for upper triangle excluding diagonal
-        upper_indices = np.triu_indices(len(ids), k=1)
-
-        if upper_indices[0].size == 0:
+        # Only check upper triangle (excluding diagonal) to find min
+        # Use boolean mask to avoid allocating index arrays (faster than triu_indices)
+        if n_active < 2:
             return 1e10, None
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        mask = np.arange(n_active).reshape(-1, 1) < np.arange(n_active)
+        masked_sub_matrix = np.where(mask, sub_matrix, np.inf)
+
+        flat_min_idx = np.argmin(masked_sub_matrix)
+        min_dist = masked_sub_matrix.flat[flat_min_idx]
 
         if min_dist >= 1e9: # Matching the threshold in the code
             return min_dist, None
 
-        i = upper_indices[0][min_idx]
-        j = upper_indices[1][min_idx]
+        row_idx, col_idx = np.unravel_index(flat_min_idx, (n_active, n_active))
 
-        return min_dist, (ids[i], ids[j])
+        return min_dist, (ids[row_idx], ids[col_idx])
 
     # Setup
     num_committees = 500

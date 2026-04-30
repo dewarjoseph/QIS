@@ -86,22 +86,34 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    N = w_matrix.shape[0]
+    M = np.zeros((num_committees, N), dtype=float)
+    for i, c_indices in enumerate(valid_committees):
+        M[i, c_indices] = 1.0
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+    W_abs = np.abs(w_matrix)
+    W_mask = (W_abs > 0).astype(float)
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+    sum_W = M @ W_abs @ M.T
+    count_W = M @ W_mask @ M.T
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+    mask = np.arange(num_committees).reshape(-1, 1) < np.arange(num_committees)
+
+    sum_W_masked = sum_W[mask]
+    count_W_masked = count_W[mask]
+
+    valid = count_W_masked > 0
+    mean_strength = sum_W_masked[valid] / count_W_masked[valid]
+
+    positive_mean = mean_strength > 0
+    dist = 1.0 / mean_strength[positive_mean]
+
+    i_indices, j_indices = np.nonzero(mask)
+    i_valid = i_indices[valid][positive_mean]
+    j_valid = j_indices[valid][positive_mean]
+
+    dist_matrix[i_valid, j_valid] = dist
+    dist_matrix[j_valid, i_valid] = dist
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees
@@ -110,26 +122,26 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         active_ids = list(active_clusters.keys())
 
         # Optimized Minimum Pairwise Distance Search
-        # Using np.argmin over an appropriately masked cluster_distances slice
-        # is computationally much cheaper than a Python nested for loop.
         ids = np.array(active_ids)
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
-        # Only check upper triangle (excluding diagonal) to find min
-        upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        n_ids = len(ids)
+        # Avoid np.triu_indices to prevent computational overhead and mock failures
+        upper_mask = np.arange(n_ids).reshape(-1, 1) < np.arange(n_ids)
+        if not np.any(upper_mask):
             break
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        distances = np.where(upper_mask, sub_matrix, np.inf)
+        flat_idx = np.argmin(distances)
+        i, j = np.unravel_index(flat_idx, distances.shape)
+        min_dist = distances[i, j]
 
         if min_dist >= 1e9:
             break
 
         # Map back to original active IDs
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        c1 = ids[i]
+        c2 = ids[j]
 
         new_id = next_cluster_id
         next_cluster_id += 1

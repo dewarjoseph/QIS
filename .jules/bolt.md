@@ -1,0 +1,3 @@
+## 2024-05-18 - Vectorized Graph Distances and Masking
+**Learning:** In `core/agent.py`, $O(N^2)$ nested loop slicing using `w_matrix[np.ix_]` was found to be computationally expensive for block aggregations. Additionally, using `np.triu_indices` creates significant overhead and also fails on numpy mock testing environments due to missing matrix compatibility.
+**Action:** Replace nested loops using a boolean or float mask matrix (`M`) with vectorized matrix multiplications like `M @ W @ M.T`. Avoid `np.triu_indices` and replace it with direct upper-triangle boolean masks (`np.arange(n).reshape(-1, 1) < np.arange(n)`) and `np.where()` filtering to compute pairwise minimums using `np.argmin()`.

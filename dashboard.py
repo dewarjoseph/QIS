@@ -68,7 +68,7 @@ import plotly.graph_objects as go
 
 st.title("Thermodynamic AI Dashboard")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Control Panel & Telemetry", "Visualizations (Gallery)", "Config Tuning", "AI Inference Chat", "Dark Matter & Latent Grammar"])
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Control Panel & Telemetry", "Visualizations (Gallery)", "Config Tuning", "AI Inference Chat", "Dark Matter & Latent Grammar", "Quantum Glass Phase Monitor"])
 
 # --- TAB 1: Control Panel & Telemetry ---
 with tab1:
@@ -76,15 +76,15 @@ with tab1:
 
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("Start Auto-Optimizer", use_container_width=True, help="Launches auto_optimizer.py in the background to tune hyperparameters."):
+        if st.button("Start Auto-Optimizer", width='stretch', help="Launches auto_optimizer.py in the background to tune hyperparameters."):
             with st.spinner("Starting auto_optimizer.py..."):
-                subprocess.Popen(["python3", "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen([sys.executable, "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Auto-Optimizer triggered in the background!", icon="✅")
 
     with col2:
-        if st.button("Start Train Server", use_container_width=True, help="Initializes the FastAPI backend to process continuous physics."):
+        if st.button("Start Train Server", width='stretch', help="Initializes the FastAPI backend to process continuous physics."):
             with st.spinner("Starting train_server.py..."):
-                subprocess.Popen(["python3", "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen([sys.executable, "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Train Server started in the background!", icon="✅")
 
     st.divider()
@@ -102,10 +102,11 @@ with tab1:
 
         if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
             with st.spinner("Running baseline benchmark (may take a moment)..."):
-                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
                 if result.returncode != 0:
-                    st.error("Failed to generate baseline benchmark.")
+                    st.error(f"Failed to generate baseline benchmark.\n```\n{result.stderr[-500:] if result.stderr else 'No error output'}\n```")
                 else:
+                    st.success("Baseline benchmark generated!")
                     st.rerun()
 
     with col_b2:
@@ -118,10 +119,11 @@ with tab1:
 
         if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
             with st.spinner("Running optimized benchmark (may take a moment)..."):
-                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
                 if result.returncode != 0:
-                    st.error("Failed to generate optimized benchmark.")
+                    st.error(f"Failed to generate optimized benchmark.\n```\n{result.stderr[-500:] if result.stderr else 'No error output'}\n```")
                 else:
+                    st.success("Optimized benchmark generated!")
                     st.rerun()
 
 # --- TAB 2: Visualizations (Gallery) ---
@@ -142,17 +144,17 @@ with tab2:
     with col_g1:
         if st.button("📊 Generate Baseline Plots", help="Executes the benchmark script to generate baseline visualizations.", key="gal_baseline"):
             with st.spinner("Running baseline benchmark (may take a moment)..."):
-                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True)
+                result = subprocess.run([sys.executable, "-m", "benchmarks.benchmark_classifiers"], capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
                 if result.returncode != 0:
-                    st.error("Failed to generate baseline benchmark.")
+                    st.error(f"Failed to generate baseline plots.\n```\n{result.stderr[-500:] if result.stderr else 'No error output'}\n```")
                 else:
                     st.rerun()
     with col_g2:
         if st.button("📈 Generate Optimized Plots", help="Executes the tuning script to generate optimized visualizations.", key="gal_optimized"):
             with st.spinner("Running optimized benchmark (may take a moment)..."):
-                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True)
+                result = subprocess.run([sys.executable, "-m", "benchmarks.tuning"], capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
                 if result.returncode != 0:
-                    st.error("Failed to generate optimized benchmark.")
+                    st.error(f"Failed to generate optimized plots.\n```\n{result.stderr[-500:] if result.stderr else 'No error output'}\n```")
                 else:
                     st.rerun()
 
@@ -163,7 +165,7 @@ with tab2:
             # Create a clean, human-readable title from the filename
             clean_title = img_path.replace('.png', '').replace('_', ' ').title()
             st.subheader(clean_title)
-            st.image(Image.open(img_path), use_container_width=True)
+            st.image(Image.open(img_path), width='stretch')
 
 # --- TAB 3: Config Tuning ---
 with tab3:
@@ -332,7 +334,7 @@ with tab5:
                 title="3D Projection of Sparse Embeddings (Colored by Thermodynamic Heat)"
             )
             fig_3d.update_layout(margin=dict(l=0, r=0, b=0, t=40), height=600)
-            st.plotly_chart(fig_3d, use_container_width=True)
+            st.plotly_chart(fig_3d, width='stretch')
 
             st.divider()
 
@@ -422,7 +424,7 @@ with tab5:
                                 yaxis=dict(showgrid=False, zeroline=False, showticklabels=False))
                              )
                 fig_graph.update_layout(height=500)
-                st.plotly_chart(fig_graph, use_container_width=True)
+                st.plotly_chart(fig_graph, width='stretch')
 
             st.divider()
 
@@ -501,3 +503,143 @@ with tab5:
 
         except Exception as e:
             st.error(f"Error processing latent state artifact: {e}")
+
+# --- TAB 6: Quantum Glass Phase Monitor ---
+with tab6:
+    st.header("Quantum Glass Phase Monitor")
+    st.markdown("""
+    **Non-Ergodic Extended (NEE) Phase Targeting**
+    
+    This tab monitors the engine's position in the quantum glass phase diagram.
+    The optimal state is the **glass transition** (w ≈ w_c), where the system balances
+    between ergodic diffusion and Many-Body Localization (MBL) freeze.
+    """)
+
+    # Fetch live telemetry from /status endpoint
+    try:
+        status_response = requests.get(f"{SERVER_URL}/status", timeout=3)
+        if status_response.status_code == 200:
+            status_data = status_response.json()
+            glass = status_data.get("glass_phase", {})
+
+            # Key metrics in columns
+            col_g1, col_g2, col_g3, col_g4 = st.columns(4)
+
+            ea_param = glass.get("ea_order_parameter", 0)
+            dephasing = glass.get("mean_dephasing_rate", 0)
+            relaxation = glass.get("mean_relaxation_rate", 0)
+            ratio = glass.get("gamma_phi_over_gamma_r", 0)
+            noise_power = glass.get("pink_noise_power", 0)
+            total_energy = glass.get("total_energy_dissipated", 0)
+            step_count = glass.get("step_count", 0)
+
+            with col_g1:
+                st.metric("Q_EA (Edwards-Anderson)", f"{ea_param:.6f}",
+                        help="Frozen magnetization. High → stable memories. Zero → ergodic.")
+            with col_g2:
+                st.metric("Γ_φ / Γ_r (Dephasing/Relaxation)", f"{ratio:.4f}",
+                        help="Target >> 1 for NEE phase (dephasing dominates relaxation).")
+            with col_g3:
+                st.metric("1/f Noise Power", f"{noise_power:.6f}",
+                        help="TLS tunneling intensity. Drives exploration.")
+            with col_g4:
+                st.metric("Total Energy Dissipated", f"{total_energy:.2f}")
+
+            st.divider()
+
+            # Phase assessment
+            if ratio > 2.0:
+                st.success("✅ System is in the **NEE glass phase** — stable ultrametric memories can form.")
+            elif ratio > 0.5:
+                st.warning("⚠️ System is near the **glass transition boundary** — consider increasing W_DISORDER.")
+            else:
+                st.error("❌ System is in the **ergodic phase** — increase disorder to stabilize structures.")
+
+            st.divider()
+
+            # Live tuning controls
+            st.subheader("Live Physics Tuning")
+            st.markdown("Adjust parameters and observe real-time effects on the glass phase.")
+
+            tune_col1, tune_col2, tune_col3 = st.columns(3)
+
+            with tune_col1:
+                new_w_disorder = st.slider(
+                    "W_DISORDER (Disorder Strength)",
+                    min_value=0.1, max_value=50.0,
+                    value=float(status_data.get("w_disorder", 10.0)),
+                    step=0.5, help="w_c ≈ 10 is the glass transition")
+
+            with tune_col2:
+                new_pink_alpha = st.slider(
+                    "PINK_NOISE_ALPHA (TLS Memory)",
+                    min_value=0.0, max_value=1.0,
+                    value=float(status_data.get("pink_noise_alpha", 0.9)),
+                    step=0.05, help="Higher = more correlated (pinker) noise")
+
+            with tune_col3:
+                new_pink_scale = st.slider(
+                    "PINK_NOISE_SCALE (TLS Amplitude)",
+                    min_value=0.001, max_value=1.0,
+                    value=float(status_data.get("pink_noise_scale", 0.1)),
+                    step=0.01, help="Base amplitude of tunneling noise")
+
+            if st.button("Apply Glass Phase Tuning", type="primary", width='stretch'):
+                tune_payload = {
+                    "wDisorder": new_w_disorder,
+                    "pinkNoiseAlpha": new_pink_alpha,
+                    "pinkNoiseScale": new_pink_scale,
+                }
+                try:
+                    tune_resp = requests.post(f"{SERVER_URL}/tune", json=tune_payload, timeout=5)
+                    if tune_resp.status_code == 200:
+                        st.toast("Physics parameters updated!", icon="✅")
+                        st.rerun()
+                    else:
+                        st.error(f"Tune failed: HTTP {tune_resp.status_code}")
+                except Exception as tune_err:
+                    st.error(f"Failed to apply tuning: {tune_err}")
+
+            st.divider()
+
+            # Phase diagram visualization
+            st.subheader("Glass Phase Diagram")
+
+            w_val = status_data.get("w_disorder", 10.0)
+            phase_fig = go.Figure()
+
+            # Phase regions
+            phase_fig.add_vrect(x0=0, x1=5, fillcolor="rgba(0,100,255,0.1)",
+                              annotation_text="Ergodic", annotation_position="top left")
+            phase_fig.add_vrect(x0=5, x1=15, fillcolor="rgba(255,215,0,0.15)",
+                              annotation_text="NEE Glass", annotation_position="top left")
+            phase_fig.add_vrect(x0=15, x1=50, fillcolor="rgba(255,0,0,0.1)",
+                              annotation_text="MBL (Frozen)", annotation_position="top left")
+
+            # Current position
+            phase_fig.add_trace(go.Scatter(
+                x=[w_val], y=[ratio],
+                mode='markers+text',
+                marker=dict(size=16, color='red', symbol='diamond'),
+                text=[f'w={w_val:.1f}'],
+                textposition='top center',
+                name='Current State'
+            ))
+
+            phase_fig.update_layout(
+                xaxis_title="Disorder Strength (w)",
+                yaxis_title="Γ_φ / Γ_r",
+                title="Engine Position in Quantum Glass Phase Diagram",
+                height=400,
+                showlegend=False,
+            )
+
+            st.plotly_chart(phase_fig, width='stretch')
+
+        else:
+            st.warning(f"QIS server returned HTTP {status_response.status_code}")
+
+    except requests.exceptions.ConnectionError:
+        st.warning("⚠️ Cannot connect to QIS train_server. Start it from Tab 1 or run `python train_server.py`.")
+    except Exception as e:
+        st.error(f"Glass Phase Monitor error: {e}")

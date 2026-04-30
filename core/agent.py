@@ -1,8 +1,13 @@
 import numpy as np
 import torch
 import logging
+import sys
 import config
-from core.engine import PredictiveEnergeticEngine
+from core.engine import QuantumGlassEnergeticEngine
+
+# Enforce UTF-8 encode on windows stdout pipes handling the background process
+if sys.stdout.encoding.lower() != 'utf-8':
+    sys.stdout.reconfigure(encoding='utf-8')
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -193,13 +198,14 @@ def _format_ultrametric_tree(node, depth=0, is_last=True, prefix=""):
 
 class QISAgent:
     """
-    Sovereign AI Agent operating over the Predictive Energetic Engine.
+    Sovereign AI Agent operating over the Quantum Glass Energetic Engine.
     Handles data ingestion, boundary masking, continuous training, and symbiogenesis extraction.
+    Targets the Non-Ergodic Extended (NEE) glass phase for stable topological memory formation.
     """
     def __init__(self, input_dim: int, output_dim: int = 0):
         self.input_dim = input_dim
         self.output_dim = output_dim
-        self.engine = PredictiveEnergeticEngine(config.TOPOLOGY_SIZE, device=config.DEVICE)
+        self.engine = QuantumGlassEnergeticEngine(config.TOPOLOGY_SIZE, device=config.DEVICE)
 
         # Map physical input/output dimensions to specific node indices in the topology
         self.input_indices = torch.arange(0, input_dim, device=config.DEVICE)
@@ -246,8 +252,9 @@ class QISAgent:
             inputs[self.output_indices] = y_tensor
 
         # 1. Continuous Inference (Minimize Prediction Error)
+        w_disorder = getattr(config, 'W_DISORDER', 10.0)
         for _ in range(config.INFERENCE_STEPS):
-            heat = self.engine.step_inference(inputs, mask, dt=config.DT_INFERENCE)
+            heat = self.engine.step_inference(inputs, mask, dt=config.DT_INFERENCE, w_disorder=w_disorder)
 
         # 2. Thermodynamic Plasticity (Update Weights)
         plasticity_shift = self.engine.step_plasticity(lr=config.PLASTICITY_SCALE, decay=config.THERMAL_DECAY)
@@ -276,10 +283,11 @@ class QISAgent:
         return outputs
 
     def check_symbiogenesis(self):
-        # GOD MODE THRESHOLDS: Guarantee an extraction
-        COLD_THRESHOLD = 10.0           # Accept all nodes, ignore heat
-        STRONG_EDGE_THRESHOLD = 0.05    # Accept extremely weak connections
-        VARIANCE_THRESHOLD = 1.0        # Ignore phase variance
+        # Symbiogenesis thresholds — configurable to target NEE glass phase
+        # COLD_THRESHOLD maps to the Edwards-Anderson order parameter boundary
+        COLD_THRESHOLD = getattr(config, 'COLD_THRESHOLD', 10.0)
+        STRONG_EDGE_THRESHOLD = getattr(config, 'STRONG_EDGE_THRESHOLD', 0.05)
+        VARIANCE_THRESHOLD = getattr(config, 'VARIANCE_THRESHOLD', 1.0)
 
         committees = _find_committees(
             self.engine.W,
@@ -407,7 +415,11 @@ class QISAgent:
         log_output.append("=========================================================\n")
         
         extracted_text = "\n".join(log_output)
-        print(extracted_text)
+        try:
+            # Safe print to avoid Windows powershell charmap codec exceptions
+            sys.stdout.buffer.write((extracted_text + "\n").encode('utf-8'))
+        except Exception:
+            pass
         
         # We attach the extracted text dynamically to be caught by train_server.py
         self.latest_grammar = extracted_text 

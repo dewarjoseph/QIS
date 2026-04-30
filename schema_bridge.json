@@ -1,0 +1,41 @@
+{
+  "QIS_INJECT_DATA": {
+    "type": "object",
+    "properties": {
+      "text_input": {
+        "type": "string",
+        "description": "The text data to inject into the QIS Quantum Glass engine for thermodynamic processing."
+      }
+    },
+    "required": ["text_input"]
+  },
+  "QIS_TUNE_PHYSICS": {
+    "type": "object",
+    "properties": {
+      "wDisorder": {
+        "type": "number",
+        "description": "Disorder strength w (w_c ≈ 10 is the glass transition point)."
+      },
+      "pinkNoiseAlpha": {
+        "type": "number",
+        "description": "Autoregressive coefficient for 1/f noise buffer (TLS tunneling memory), 0-1."
+      },
+      "pinkNoiseScale": {
+        "type": "number",
+        "description": "Base amplitude of 1/f TLS tunneling noise."
+      },
+      "decoherenceFactor": {
+        "type": "number",
+        "description": "Global decoherence factor for the thermodynamic network."
+      },
+      "plasticityScale": {
+        "type": "number",
+        "description": "Base learning rate for weight updates (Hebbian learning)."
+      },
+      "thermalCooling": {
+        "type": "number",
+        "description": "Rate at which unused weights dissolve (Decoherence)."
+      }
+    }
+  }
+}

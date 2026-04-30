@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 import numpy as np
 import matplotlib
@@ -11,7 +12,12 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
 
-from QIS.dl.trainer import EnergeticClassifier
+# Ensure imports work whether run from inside QIS/ or its parent
+_qis_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _qis_root not in sys.path:
+    sys.path.insert(0, _qis_root)
+
+from dl.trainer import EnergeticClassifier
 
 def plot_decision_boundary(clf, X, y, ax, title):
     h = .08  # mesh step size
@@ -37,12 +43,12 @@ def run_benchmarks():
     
     classifiers = {
         "Energetic Topology v2": EnergeticClassifier(
-            epochs=30,
+            epochs=10,
             num_hidden=12,
             temperature=0.5,
             gravity=0.5,
             learning_rate=0.05,
-            settle_steps=60,
+            settle_steps=20,
             nudge_strength=0.5,
         ),
         "Linear SVM": SVC(kernel="linear", C=0.025),
@@ -91,9 +97,9 @@ def benchmark_energetic_only():
     )
 
     clf = EnergeticClassifier(
-        epochs=30,
+        epochs=10,
         num_hidden=12,
-        settle_steps=60,
+        settle_steps=20,
         nudge_strength=0.5,
     )
     clf.fit(X_train, y_train)

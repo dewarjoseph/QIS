@@ -1,3 +1,5 @@
+import os
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
@@ -5,7 +7,13 @@ import matplotlib.pyplot as plt
 from sklearn.datasets import make_moons
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
-from QIS.dl.trainer import EnergeticClassifier
+
+# Ensure imports work whether run from inside QIS/ or its parent
+_qis_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _qis_root not in sys.path:
+    sys.path.insert(0, _qis_root)
+
+from dl.trainer import EnergeticClassifier
 
 def insight_generator(results):
     """
@@ -57,11 +65,11 @@ def run_tuning():
         for j, g in enumerate(gravities):
             print(f"Testing T={t}, G={g}...")
             clf = EnergeticClassifier(
-                epochs=20,
+                epochs=5,
                 num_hidden=12,
                 temperature=t,
                 gravity=g,
-                settle_steps=60,
+                settle_steps=20,
                 nudge_strength=0.5,
             )
             clf.fit(X_train, y_train)

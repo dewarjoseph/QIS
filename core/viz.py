@@ -1,5 +1,7 @@
 import numpy as np
 import torch
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.collections import LineCollection
@@ -71,12 +73,13 @@ def fruchterman_reingold_layout(W: torch.Tensor, iterations: int = 50, optimal_d
 
     return pos
 
-def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], fisher_metric: np.ndarray | torch.Tensor | None = None, filename: str = "symbiogenesis_topology.png"):
+def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndarray | torch.Tensor, committees: list[list[int]], fisher_metric: np.ndarray | torch.Tensor | None = None, filename: str = "symbiogenesis_topology.png", epiphany_metrics: dict = None):
     """
     Visualizes the physical matrix (W) using a pure PyTorch force-directed layout.
     Nodes are colored based on internal_energy (Blue = Cold/Stable, Red = Hot/High-Error).
     Edges are drawn as thin, solid lines for standard edges and thick, dashed lines for strong λ-connections.
     Committees are highlighted with a bounding box.
+    epiphany_metrics allows drawing HUD metadata for KL divergence and epochs.
     """
     if not isinstance(W, torch.Tensor):
         W = torch.tensor(W, dtype=torch.float32)
@@ -185,6 +188,32 @@ def plot_network_topology(W: np.ndarray | torch.Tensor, internal_energy: np.ndar
                 weight='bold',
                 bbox=dict(facecolor=box_color, alpha=0.5, edgecolor='none', boxstyle='round,pad=0.2')
             )
+
+    # Epiphany Metrics HUD
+    if epiphany_metrics:
+        hud_text = f"Riemann Phase Epoch: {epiphany_metrics.get('epoch', 'N/A')}\n"
+        hud_text += f"---\n"
+        hud_text += f"KL Divergence (GUE): {epiphany_metrics.get('kl_gue', 1.0):.4f}\n"
+        hud_text += f"KL Divergence (GOE): {epiphany_metrics.get('kl_goe', 1.0):.4f}\n"
+        hud_text += f"Spacings: {epiphany_metrics.get('valid_eigenvalues', 0)}\n"
+        hud_text += f"Pink Noise Scale: {epiphany_metrics.get('pink_noise', 'N/A')}\n"
+        
+        # Color HUD based on GUE transition (Red if GOE < GUE, Green if GUE < GOE)
+        kl_gue = epiphany_metrics.get('kl_gue', 1.0)
+        kl_goe = epiphany_metrics.get('kl_goe', 1.0)
+        hud_color = '#d8f4d8' if kl_gue < kl_goe else '#f4d8d8'
+        border_color = 'green' if kl_gue < kl_goe else 'darkred'
+
+        ax.text(
+            0.02, 0.98,
+            hud_text,
+            transform=ax.transAxes,
+            fontsize=12,
+            verticalalignment='top',
+            color='black',
+            weight='bold',
+            bbox=dict(facecolor=hud_color, alpha=0.9, edgecolor=border_color, boxstyle='round,pad=0.5')
+        )
 
     plt.title("Agentic Thermodynamic Topology\n(Blue: Cold, Red: Hot | Size: Curvature/Fisher Info)", fontsize=16)
     plt.axis('off')

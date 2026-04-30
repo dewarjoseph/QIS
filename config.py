@@ -9,7 +9,7 @@ INFERENCE_STEPS = 20         # Number of steps the network 'thinks' before weigh
 ACTIVATION_NOISE = 0.001     # Ambient thermal noise (prevents local minima)
 
 # Quantum Glass Phase Parameters (from NEE / Two-Level System theory)
-W_DISORDER = 12.0
+W_DISORDER = 42.0
 PINK_NOISE_ALPHA = 0.7
 PINK_NOISE_SCALE = 0.15
 

@@ -86,22 +86,23 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    if num_committees > 0 and w_matrix.shape[0] > 0:
+        M = np.zeros((num_committees, w_matrix.shape[0]), dtype=np.float32)
+        for i, c in enumerate(valid_committees):
+            M[i, c] = 1.0
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+        w_abs = np.abs(w_matrix)
+        sum_W = M @ w_abs @ M.T
+        count_W = M @ (w_abs > 0).astype(np.float32) @ M.T
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+        # Vectorized block aggregation replacing O(N^2) loops and np.ix_ slicing
+        mean_strength = np.divide(sum_W, count_W, out=np.zeros_like(sum_W), where=count_W > 0)
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+        upper_mask = np.triu(np.ones((num_committees, num_committees), dtype=bool), k=1)
+        valid_mask = upper_mask & (mean_strength > 0) & (count_W > 0)
+
+        dist_matrix[valid_mask] = 1.0 / mean_strength[valid_mask]
+        dist_matrix.T[valid_mask] = 1.0 / mean_strength[valid_mask]
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees

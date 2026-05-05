@@ -39,7 +39,6 @@ def get_embedder():
     return _embedder
 
 async def analyze_epiphany():
-    import scipy.stats as stats
     try:
         if not os.path.exists("latent_state.npz"):
             return {"status": "error", "detail": "latent_state.npz not found. Wait for symbiogenesis."}
@@ -59,16 +58,18 @@ async def analyze_epiphany():
         hist, bin_edges = np.histogram(s, bins=50, density=True)
         bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
         
-        hist = np.where(hist == 0, 1e-10, hist)
-        
         p_goe = (np.pi / 2.0) * bin_centers * np.exp(- (np.pi / 4.0) * (bin_centers ** 2))
-        p_goe = np.where(p_goe == 0, 1e-10, p_goe)
-        
         p_gue = (32.0 / (np.pi ** 2)) * (bin_centers ** 2) * np.exp(- (4.0 / np.pi) * (bin_centers ** 2))
-        p_gue = np.where(p_gue == 0, 1e-10, p_gue)
         
-        kl_goe = stats.entropy(hist, p_goe)
-        kl_gue = stats.entropy(hist, p_gue)
+        hist_norm = hist / np.sum(hist)
+        p_goe_norm = p_goe / np.sum(p_goe)
+        p_gue_norm = p_gue / np.sum(p_gue)
+
+        valid_goe = (hist_norm > 0) & (p_goe_norm > 0)
+        kl_goe = np.sum(hist_norm[valid_goe] * np.log(hist_norm[valid_goe] / p_goe_norm[valid_goe]))
+
+        valid_gue = (hist_norm > 0) & (p_gue_norm > 0)
+        kl_gue = np.sum(hist_norm[valid_gue] * np.log(hist_norm[valid_gue] / p_gue_norm[valid_gue]))
         
         logger.info(f"Epiphany Analysis Complete. GUE Loss: {kl_gue:.4f} | GOE Loss: {kl_goe:.4f}")
         

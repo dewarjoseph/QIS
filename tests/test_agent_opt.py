@@ -42,8 +42,9 @@ class TestAgentOptimization(unittest.TestCase):
         self.assertEqual(root['ultrametric_radius'], 2.0)
         self.assertEqual(len(root['children']), 2)
 
+
     def test_find_min_logic(self):
-        # Directly test the new logic using np.triu_indices and np.argmin
+        # Directly test the new boolean masking logic that replaces np.triu_indices
         ids = np.array([0, 1, 2])
         cluster_distances = np.array([
             [1e9, 5.0, 2.0],
@@ -52,13 +53,16 @@ class TestAgentOptimization(unittest.TestCase):
         ])
 
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
-        upper_indices = np.triu_indices(len(ids), k=1)
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        n_ids = len(ids)
+        mask = np.arange(n_ids).reshape(-1, 1) < np.arange(n_ids)
+        masked_matrix = np.where(mask, sub_matrix, np.inf)
 
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        min_flat_idx = np.argmin(masked_matrix)
+        r, c = divmod(min_flat_idx, n_ids)
+        min_dist = sub_matrix[r, c]
+
+        c1 = ids[r]
+        c2 = ids[c]
 
         self.assertEqual(min_dist, 2.0)
         self.assertEqual(set([c1, c2]), {0, 2})

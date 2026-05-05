@@ -1,0 +1,3 @@
+## 2024-05-24 - [Avoid np.triu_indices in While Loops]
+**Learning:** `np.triu_indices(n)` is slow because it creates a new index array object via a nested meshgrid approach every single time it is called. When placed inside a tight while-loop representing agglomerative clustering (e.g., `_build_ultrametric_tree`), the continuous reallocation creates significant and measurable GC overhead.
+**Action:** Replace `np.triu_indices` in high-frequency calculation paths by explicitly defining the search space matrix and applying an external boolean mask using broadcasting (e.g., `mask = np.arange(n).reshape(-1, 1) < np.arange(n)`) which pushes the matrix operation down to native C speed without explicitly generating full integer index lists.

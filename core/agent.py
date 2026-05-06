@@ -116,20 +116,22 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
         # Only check upper triangle (excluding diagonal) to find min
-        upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        n = len(ids)
+        if n <= 1:
             break
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        mask = np.arange(n).reshape(-1, 1) < np.arange(n)
+        masked_dist = np.where(mask, sub_matrix, np.inf)
+        min_flat_idx = np.argmin(masked_dist)
+        r, c = np.unravel_index(min_flat_idx, sub_matrix.shape)
+        min_dist = masked_dist[r, c]
 
         if min_dist >= 1e9:
             break
 
         # Map back to original active IDs
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        c1 = ids[r]
+        c2 = ids[c]
 
         new_id = next_cluster_id
         next_cluster_id += 1

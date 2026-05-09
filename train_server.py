@@ -27,7 +27,10 @@ SWARM_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../MoMoA-An
 IPC_DIR = os.path.join(SWARM_DIR, 'ipc')
 QIS_CONFIG_FILE = os.path.join(SWARM_DIR, 'qis_config.json')
 
-os.makedirs(IPC_DIR, exist_ok=True)
+try:
+    os.makedirs(IPC_DIR, exist_ok=True)
+except PermissionError:
+    pass
 
 _embedder = None
 def get_embedder():
@@ -39,7 +42,6 @@ def get_embedder():
     return _embedder
 
 async def analyze_epiphany():
-    import scipy.stats as stats
     try:
         if not os.path.exists("latent_state.npz"):
             return {"status": "error", "detail": "latent_state.npz not found. Wait for symbiogenesis."}
@@ -67,8 +69,17 @@ async def analyze_epiphany():
         p_gue = (32.0 / (np.pi ** 2)) * (bin_centers ** 2) * np.exp(- (4.0 / np.pi) * (bin_centers ** 2))
         p_gue = np.where(p_gue == 0, 1e-10, p_gue)
         
-        kl_goe = stats.entropy(hist, p_goe)
-        kl_gue = stats.entropy(hist, p_gue)
+        # Manual KL divergence calculation
+        # Normalize distributions
+        P = hist / np.sum(hist)
+        Q_goe = p_goe / np.sum(p_goe)
+        Q_gue = p_gue / np.sum(p_gue)
+
+        valid_goe = (P > 0) & (Q_goe > 0)
+        kl_goe = np.sum(P[valid_goe] * np.log(P[valid_goe] / Q_goe[valid_goe]))
+
+        valid_gue = (P > 0) & (Q_gue > 0)
+        kl_gue = np.sum(P[valid_gue] * np.log(P[valid_gue] / Q_gue[valid_gue]))
         
         logger.info(f"Epiphany Analysis Complete. GUE Loss: {kl_gue:.4f} | GOE Loss: {kl_goe:.4f}")
         

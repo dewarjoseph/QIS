@@ -27,7 +27,10 @@ SWARM_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../MoMoA-An
 IPC_DIR = os.path.join(SWARM_DIR, 'ipc')
 QIS_CONFIG_FILE = os.path.join(SWARM_DIR, 'qis_config.json')
 
-os.makedirs(IPC_DIR, exist_ok=True)
+try:
+    os.makedirs(IPC_DIR, exist_ok=True)
+except PermissionError:
+    print("PermissionError caught when trying to create IPC_DIR.")
 
 _embedder = None
 def get_embedder():

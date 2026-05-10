@@ -86,22 +86,35 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
     if isinstance(w_matrix, torch.Tensor):
         w_matrix = w_matrix.cpu().numpy()
 
-    for i in range(num_committees):
-        c_i_indices = valid_committees[i]
-        for j in range(i + 1, num_committees):
-            c_j_indices = valid_committees[j]
+    if num_committees > 1:
+        num_nodes = w_matrix.shape[0]
 
-            # Use advanced indexing or np.ix_ equivalent to avoid O(N^2) meshgrid allocation overhead
-            w_between = w_matrix[np.ix_(c_i_indices, c_j_indices)]
+        # M is a membership matrix where M[i, j] = 1 if node j is in committee i
+        M = np.zeros((num_committees, num_nodes), dtype=np.float32)
+        for i, indices in enumerate(valid_committees):
+            M[i, indices] = 1.0
 
-            non_zero_weights = w_between[np.abs(w_between) > 0]
+        abs_w = np.abs(w_matrix)
+        mask_w = (abs_w > 0).astype(np.float32)
 
-            if len(non_zero_weights) > 0:
-                mean_strength = np.mean(np.abs(non_zero_weights))
-                if mean_strength > 0:
-                    dist = 1.0 / mean_strength
-                    dist_matrix[i, j] = dist
-                    dist_matrix[j, i] = dist
+        # Compute block sum and count via matrix multiplication
+        sum_w = M @ abs_w @ M.T
+        count_w = M @ mask_w @ M.T
+
+        valid_mask = (count_w > 0) & (sum_w > 0)
+
+        # Match original code logic by only computing pairwise from i to j (upper triangle)
+        upper_mask = np.triu(np.ones((num_committees, num_committees), dtype=bool), k=1)
+        valid_upper = valid_mask & upper_mask
+
+        mean_strength = np.zeros_like(sum_w)
+        mean_strength[valid_upper] = sum_w[valid_upper] / count_w[valid_upper]
+
+        dist_matrix[valid_upper] = 1.0 / mean_strength[valid_upper]
+
+        # Mirror symmetric distances (as in dist_matrix[i, j] = dist; dist_matrix[j, i] = dist)
+        i_upper, j_upper = np.where(valid_upper)
+        dist_matrix[j_upper, i_upper] = dist_matrix[i_upper, j_upper]
 
     cluster_distances = dist_matrix.copy()
     next_cluster_id = num_committees

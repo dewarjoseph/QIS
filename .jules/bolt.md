@@ -1,0 +1,3 @@
+## 2025-05-18 - [Optimize Contrastive Hebbian Weight Delta]
+**Learning:** `torch.bmm(rho_c.unsqueeze(2), rho_c.unsqueeze(1)).mean(0)` is highly inefficient for computing the batch-averaged outer product, as it creates an intermediate tensor of shape `(batch_size, N, N)` before averaging, allocating `O(B*N^2)` memory and wasting computation.
+**Action:** When computing the mean of outer products over a batch dimension, optimize memory allocation and computation time by rewriting the operation as matrix multiplication: `(rho.T @ rho) / batch_size`. This reduces intermediate memory from `O(B*N^2)` to `O(N^2)`.

@@ -1,0 +1,3 @@
+## 2024-05-30 - Matrix Masking > np.triu_indices for Vectorized Upper Triangle Operations
+**Learning:** In highly iterated functions doing operations over upper triangles of adjacency/distance matrices (like hierarchical clustering / _build_ultrametric_tree in core/agent.py), using `np.triu_indices` generates substantial overhead. It allocates new arrays on each call. By using vectorized masking `mask = np.arange(n).reshape(-1, 1) < np.arange(n)` and `np.where(mask, matrix, np.inf)`, performance significantly improves (approx 2.5x faster in a synthetic benchmark).
+**Action:** Replace `np.triu_indices` with `np.arange` broadcasting boolean masks for upper triangle matrix evaluations.

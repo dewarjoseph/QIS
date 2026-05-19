@@ -11,6 +11,12 @@ st.set_page_config(page_title="QIS Dashboard", layout="wide", initial_sidebar_st
 
 SERVER_URL = os.getenv("SERVER_URL", "http://127.0.0.1:8000")
 
+@st.cache_resource
+def get_http_session():
+    # ⚡ Bolt Optimization: Use a persistent HTTP session to enable TCP/TLS connection pooling.
+    # This prevents the overhead of establishing a new connection on every script rerun or API call.
+    return requests.Session()
+
 # ---------------------------------------------------------
 # Helper Functions for Config Tuning
 # ---------------------------------------------------------
@@ -224,7 +230,8 @@ with tab4:
         embedding = embedder.encode(prompt).tolist()
 
         try:
-            requests.post(f"{SERVER_URL}/inject", json={"embedding": embedding})
+            session = get_http_session()
+            session.post(f"{SERVER_URL}/inject", json={"embedding": embedding})
         except requests.exceptions.ConnectionError:
             st.error("Cannot connect to train_server. Please start the Train Server from the Control Panel.")
             st.stop()
@@ -234,9 +241,10 @@ with tab4:
         with st.spinner("Matrix absorbing data..."):
             grammar_found = False
             grammar_text = ""
+            session = get_http_session()  # Get session outside the polling loop
             for _ in range(45):
                 try:
-                    resp = requests.get(f"{SERVER_URL}/grammar")
+                    resp = session.get(f"{SERVER_URL}/grammar")
                     if resp.status_code == 200:
                         data = resp.json()
                         if data and data.get("grammar"):
@@ -517,7 +525,8 @@ with tab6:
 
     # Fetch live telemetry from /status endpoint
     try:
-        status_response = requests.get(f"{SERVER_URL}/status", timeout=3)
+        session = get_http_session()
+        status_response = session.get(f"{SERVER_URL}/status", timeout=3)
         if status_response.status_code == 200:
             status_data = status_response.json()
             glass = status_data.get("glass_phase", {})
@@ -591,7 +600,8 @@ with tab6:
                     "pinkNoiseScale": new_pink_scale,
                 }
                 try:
-                    tune_resp = requests.post(f"{SERVER_URL}/tune", json=tune_payload, timeout=5)
+                    session = get_http_session()
+                    tune_resp = session.post(f"{SERVER_URL}/tune", json=tune_payload, timeout=5)
                     if tune_resp.status_code == 200:
                         st.toast("Physics parameters updated!", icon="✅")
                         st.rerun()

@@ -1,0 +1,3 @@
+## 2024-05-18 - [Optimize `np.triu_indices` with masked boolean matrix]
+**Learning:** `np.triu_indices` creates computational overhead. A vectorized boolean mask (`mask = np.arange(n).reshape(-1, 1) < np.arange(n)`) combined with `np.where(mask, matrix, np.inf)` and `np.argmin()` is significantly faster. Also, we must explicitly check for `n <= 1` since masking or `np.triu_indices` can cause failures when simulating the environment or using mocks.
+**Action:** Replace `np.triu_indices` and `upper_indices` with `np.where` masking in Python for better test stability and speed when calculating minimum distance in matrices.

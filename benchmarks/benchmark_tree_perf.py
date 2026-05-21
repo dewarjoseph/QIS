@@ -28,22 +28,18 @@ def benchmark():
         # Extract sub-matrix of active distances
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
-        # We only care about the upper triangle (excluding diagonal)
-        # k=1 for upper triangle excluding diagonal
-        upper_indices = np.triu_indices(len(ids), k=1)
-
-        if upper_indices[0].size == 0:
+        n = len(ids)
+        if n <= 1:
             return 1e10, None
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        mask = np.arange(n).reshape(-1, 1) < np.arange(n)
+        masked_matrix = np.where(mask, sub_matrix, np.inf)
+        flat_idx = np.argmin(masked_matrix)
+        i, j = np.unravel_index(flat_idx, masked_matrix.shape)
+        min_dist = masked_matrix[i, j]
 
         if min_dist >= 1e9: # Matching the threshold in the code
             return min_dist, None
-
-        i = upper_indices[0][min_idx]
-        j = upper_indices[1][min_idx]
 
         return min_dist, (ids[i], ids[j])
 

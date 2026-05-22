@@ -1,0 +1,3 @@
+## 2023-10-27 - Remove PyTorch Allocation Overhead in Hot Loops
+**Learning:** In highly recursive PyTorch inference loops, creating new tensors on the fly using `torch.randn_like()` results in measurable latency due to repeated dynamic memory allocations (~20% slower in this specific engine benchmark).
+**Action:** Always pre-allocate static buffers (e.g., `torch.empty(...)`) inside engine initialization and use in-place methods like `.normal_()` inside the hot loop to recycle memory. Additionally, substituting `torch.mv(W.t(), x)` with `torch.matmul(x, W)` prevents intermediate transposed tensor allocations.

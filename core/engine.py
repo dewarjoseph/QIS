@@ -46,6 +46,7 @@ class QuantumGlassEnergeticEngine:
         # Autoregressive process: buffer[t] = α * buffer[t-1] + (1-α) * white[t]
         # This generates a 1/f power spectrum, matching the TLS noise observed in glasses
         self.pink_noise_buffer = torch.zeros(size, device=device, dtype=torch.float32)
+        self.white_noise_buffer = torch.empty(size, device=device, dtype=torch.float32)
 
         # Running energy metrics for dashboard visualization
         self.total_energy_dissipated = 0.0
@@ -80,7 +81,8 @@ class QuantumGlassEnergeticEngine:
         self.fisher_metric.mul_(0.9).add_(self.error.abs(), alpha=0.1)
 
         # 5. Calculate Energy Gradients (dE/dx)
-        feedback_error = torch.mv(self.W.t(), self.error)
+        # Optimized: avoiding W.t() transpose creation in tight loop by using matmul
+        feedback_error = torch.matmul(self.error, self.W)
 
         # Inline _drho for reuse of activations: drho(x) = 1 - tanh(x)^2
         feedback_error.mul_(activations.square_().neg_().add_(1.0)).neg_().add_(self.error)
@@ -94,7 +96,8 @@ class QuantumGlassEnergeticEngine:
         alpha = getattr(config, 'PINK_NOISE_ALPHA', 0.9)
         noise_scale = getattr(config, 'PINK_NOISE_SCALE', 0.1)
         
-        white_noise = torch.randn_like(self.state)
+        # Optimized: pre-allocated normal_() avoids dynamic memory allocation overhead
+        white_noise = self.white_noise_buffer.normal_()
         self.pink_noise_buffer.mul_(alpha).add_(white_noise, alpha=(1.0 - alpha))
 
         # Tunneling force: magnitude inversely proportional to disorder strength

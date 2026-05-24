@@ -1,0 +1,3 @@
+## 2024-05-20 - [Memory Optimization for Batched Outer Products]
+**Learning:** Using `torch.bmm(tensor.unsqueeze(2), tensor.unsqueeze(1)).mean(0)` to calculate the average of batched outer products creates a large intermediate tensor of shape `(batch, N, N)`, resulting in $O(B \cdot N^2)$ memory allocation and potential out-of-memory errors in high-frequency loops.
+**Action:** Replace `bmm(...).mean(0)` with a single matrix multiplication `(tensor.T @ tensor) / tensor.size(0)`. This inherently sums over the batch dimension, yielding the $(N, N)$ matrix directly, reducing memory complexity to $O(N^2)$ and significantly improving performance by leveraging optimized GEMM routines.

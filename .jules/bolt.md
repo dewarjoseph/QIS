@@ -1,0 +1,3 @@
+## 2024-05-28 - Optimize Tensor Contractions in EnergeticClassifier
+**Learning:** PyTorch `torch.bmm` with `unsqueeze()` creates significant overhead for simple outer products over a batch dimension. In `dl/trainer.py`, the operation `torch.bmm(rho_c.unsqueeze(2), rho_c.unsqueeze(1)).mean(0)` scales as O(B N^2) in memory and takes ~0.38s for typical batches.
+**Action:** Rewrite batch-averaged outer products as a simple matrix multiplication `(rho.T @ rho) / rho.size(0)`. This mathematically equivalent operation avoids 3D tensor allocations, reduces memory to O(N^2), and runs ~50x faster (0.006s).

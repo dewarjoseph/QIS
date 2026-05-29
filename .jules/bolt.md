@@ -1,0 +1,3 @@
+## 2023-10-27 - PyTorch Batch Outer Product Optimization
+**Learning:** In PyTorch high-frequency integration loops, using `torch.bmm(rho.unsqueeze(2), rho.unsqueeze(1)).mean(0)` to calculate the mean of outer products over a batch dimension unnecessarily allocates a large intermediate tensor of shape `(Batch, N, N)`, leading to $O(B \cdot N^2)$ memory overhead.
+**Action:** When computing batched mean outer products, rewrite the operation as an inner-batch cross product `(rho.T @ rho) / rho.size(0)`. This analytically computes the exact same values while optimizing memory allocation to $O(N^2)$ and significantly reducing overhead and computation time by leveraging fused matrix multiplications.

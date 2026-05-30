@@ -46,6 +46,7 @@ class QuantumGlassEnergeticEngine:
         # Autoregressive process: buffer[t] = α * buffer[t-1] + (1-α) * white[t]
         # This generates a 1/f power spectrum, matching the TLS noise observed in glasses
         self.pink_noise_buffer = torch.zeros(size, device=device, dtype=torch.float32)
+        self._white_noise_buffer = torch.empty(size, device=device, dtype=torch.float32)
 
         # Running energy metrics for dashboard visualization
         self.total_energy_dissipated = 0.0
@@ -94,7 +95,8 @@ class QuantumGlassEnergeticEngine:
         alpha = getattr(config, 'PINK_NOISE_ALPHA', 0.9)
         noise_scale = getattr(config, 'PINK_NOISE_SCALE', 0.1)
         
-        white_noise = torch.randn_like(self.state)
+        # ⚡ Bolt Optimization: Use pre-allocated buffer with .normal_() to avoid dynamic allocations
+        white_noise = self._white_noise_buffer.normal_()
         self.pink_noise_buffer.mul_(alpha).add_(white_noise, alpha=(1.0 - alpha))
 
         # Tunneling force: magnitude inversely proportional to disorder strength
@@ -236,6 +238,7 @@ class VectorizedEnergeticEngine:
         self.biases = torch.zeros(n_nodes, device=self.device)
         self.W = torch.zeros((n_nodes, n_nodes), device=self.device)
         self.internal_energy = torch.full((batch_size, n_nodes), 0.5, device=self.device)
+        self._thermal_noise_buffer = torch.empty((batch_size, n_nodes), device=self.device)
         self.time = 0.0
 
     def resize_batch(self, new_batch_size: int):
@@ -245,6 +248,7 @@ class VectorizedEnergeticEngine:
         self.s = torch.empty((self.batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
         self.velocities = torch.zeros((self.batch_size, self.N), device=self.device)
         self.internal_energy = torch.full((self.batch_size, self.N), 0.5, device=self.device)
+        self._thermal_noise_buffer = torch.empty((self.batch_size, self.N), device=self.device)
 
     def get_states(self) -> torch.Tensor:
         return _rho(self.s)
@@ -339,7 +343,8 @@ class VectorizedEnergeticEngine:
 
         self.velocities.mul_(momentum).add_(neg_dE)
         if inject_thermal_noise:
-            noise = torch.randn_like(self.velocities) * self.internal_energy
+            # ⚡ Bolt Optimization: Use pre-allocated buffer with .normal_()
+            noise = self._thermal_noise_buffer.normal_().mul_(self.internal_energy)
             self.velocities.add_(noise)
         self.s.add_(self.velocities, alpha=epsilon)
         self.s.addcmul_(self.internal_energy, self.s, value=-config.DECOHERENCE_FACTOR)
@@ -429,6 +434,7 @@ class VectorizedEnergeticEngine:
         self.s = torch.empty((new_batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
         self.velocities = torch.zeros((new_batch_size, self.N), device=self.device)
         self.internal_energy = torch.full((new_batch_size, self.N), 0.5, device=self.device)
+        self._thermal_noise_buffer = torch.empty((new_batch_size, self.N), device=self.device)
         self.time = 0.0
 
     def total_energy(self) -> float:

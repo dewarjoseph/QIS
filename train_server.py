@@ -27,7 +27,10 @@ SWARM_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../MoMoA-An
 IPC_DIR = os.path.join(SWARM_DIR, 'ipc')
 QIS_CONFIG_FILE = os.path.join(SWARM_DIR, 'qis_config.json')
 
-os.makedirs(IPC_DIR, exist_ok=True)
+try:
+    os.makedirs(IPC_DIR, exist_ok=True)
+except PermissionError:
+    logger.warning(f"Permission denied creating {IPC_DIR}. Tests might be running in a restricted environment.")
 
 _embedder = None
 def get_embedder():
@@ -38,8 +41,13 @@ def get_embedder():
         logger.info("SentenceTransformer loaded for text injection")
     return _embedder
 
+def manual_kl_divergence(P, Q):
+    P_norm = P / np.sum(P)
+    Q_norm = Q / np.sum(Q)
+    valid = (P_norm > 0) & (Q_norm > 0)
+    return np.sum(P_norm[valid] * np.log(P_norm[valid] / Q_norm[valid]))
+
 async def analyze_epiphany():
-    import scipy.stats as stats
     try:
         if not os.path.exists("latent_state.npz"):
             return {"status": "error", "detail": "latent_state.npz not found. Wait for symbiogenesis."}
@@ -67,8 +75,8 @@ async def analyze_epiphany():
         p_gue = (32.0 / (np.pi ** 2)) * (bin_centers ** 2) * np.exp(- (4.0 / np.pi) * (bin_centers ** 2))
         p_gue = np.where(p_gue == 0, 1e-10, p_gue)
         
-        kl_goe = stats.entropy(hist, p_goe)
-        kl_gue = stats.entropy(hist, p_gue)
+        kl_goe = manual_kl_divergence(hist, p_goe)
+        kl_gue = manual_kl_divergence(hist, p_gue)
         
         logger.info(f"Epiphany Analysis Complete. GUE Loss: {kl_gue:.4f} | GOE Loss: {kl_goe:.4f}")
         

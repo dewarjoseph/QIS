@@ -33,6 +33,10 @@ class TestAgentOptimization(unittest.TestCase):
         # but since we're passing a numpy array to the function, it should work
         # as the function has: if isinstance(w_matrix, torch.Tensor): w_matrix = w_matrix.cpu().numpy()
 
+        # In mock environment we might accidentally get a numpy matrix from tests/test_mock_agent.py,
+        # ensure it's converted to a standard ndarray.
+        w_matrix = np.asarray(w_matrix)
+
         # Mocking config for TOPOLOGY_SIZE
         with patch('config.TOPOLOGY_SIZE', 4):
             tree = core.agent._build_ultrametric_tree(valid_committees, committee_details, w_matrix)
@@ -43,7 +47,7 @@ class TestAgentOptimization(unittest.TestCase):
         self.assertEqual(len(root['children']), 2)
 
     def test_find_min_logic(self):
-        # Directly test the new logic using np.triu_indices and np.argmin
+        # Directly test the new logic using mask and argmin
         ids = np.array([0, 1, 2])
         cluster_distances = np.array([
             [1e9, 5.0, 2.0],
@@ -52,13 +56,17 @@ class TestAgentOptimization(unittest.TestCase):
         ])
 
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
-        upper_indices = np.triu_indices(len(ids), k=1)
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
 
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        n_ids = len(ids)
+        mask = np.arange(n_ids).reshape(-1, 1) < np.arange(n_ids)
+        masked_sub = np.where(mask, sub_matrix, np.inf)
+
+        min_flat_idx = np.argmin(masked_sub)
+        min_idx_row, min_idx_col = np.unravel_index(min_flat_idx, masked_sub.shape)
+        min_dist = masked_sub[min_idx_row, min_idx_col]
+
+        c1 = ids[min_idx_row]
+        c2 = ids[min_idx_col]
 
         self.assertEqual(min_dist, 2.0)
         self.assertEqual(set([c1, c2]), {0, 2})

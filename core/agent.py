@@ -113,23 +113,30 @@ def _build_ultrametric_tree(valid_committees, committee_details, w_matrix):
         # Using np.argmin over an appropriately masked cluster_distances slice
         # is computationally much cheaper than a Python nested for loop.
         ids = np.array(active_ids)
-        sub_matrix = cluster_distances[np.ix_(ids, ids)]
+        n_ids = len(ids)
 
-        # Only check upper triangle (excluding diagonal) to find min
-        upper_indices = np.triu_indices(len(ids), k=1)
-        if upper_indices[0].size == 0:
+        if n_ids <= 1:
             break
 
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        sub_matrix = cluster_distances[np.ix_(ids, ids)]
+
+        # Avoid np.triu_indices overhead and compatibility issues in mocked environments
+        mask = np.arange(n_ids).reshape(-1, 1) < np.arange(n_ids)
+
+        # We find the min in the upper triangle where mask is True
+        # Set False elements to infinity so they are not picked as min
+        masked_sub = np.where(mask, sub_matrix, np.inf)
+
+        min_flat_idx = np.argmin(masked_sub)
+        min_idx_row, min_idx_col = np.unravel_index(min_flat_idx, masked_sub.shape)
+        min_dist = masked_sub[min_idx_row, min_idx_col]
 
         if min_dist >= 1e9:
             break
 
         # Map back to original active IDs
-        c1 = ids[upper_indices[0][min_idx]]
-        c2 = ids[upper_indices[1][min_idx]]
+        c1 = ids[min_idx_row]
+        c2 = ids[min_idx_col]
 
         new_id = next_cluster_id
         next_cluster_id += 1

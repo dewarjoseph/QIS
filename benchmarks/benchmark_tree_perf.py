@@ -21,7 +21,7 @@ def benchmark():
         return min_dist, merge_pair
 
     def optimized_find_min(active_ids, cluster_distances):
-        if not active_ids:
+        if len(active_ids) <= 1:
             return 1e10, None
 
         ids = np.array(active_ids)
@@ -29,21 +29,16 @@ def benchmark():
         sub_matrix = cluster_distances[np.ix_(ids, ids)]
 
         # We only care about the upper triangle (excluding diagonal)
-        # k=1 for upper triangle excluding diagonal
-        upper_indices = np.triu_indices(len(ids), k=1)
+        n = len(ids)
+        mask = np.arange(n).reshape(-1, 1) < np.arange(n)
+        masked_matrix = np.where(mask, sub_matrix, np.inf)
 
-        if upper_indices[0].size == 0:
-            return 1e10, None
-
-        distances = sub_matrix[upper_indices]
-        min_idx = np.argmin(distances)
-        min_dist = distances[min_idx]
+        min_idx_flat = np.argmin(masked_matrix)
+        i, j = np.unravel_index(min_idx_flat, (n, n))
+        min_dist = masked_matrix[i, j]
 
         if min_dist >= 1e9: # Matching the threshold in the code
             return min_dist, None
-
-        i = upper_indices[0][min_idx]
-        j = upper_indices[1][min_idx]
 
         return min_dist, (ids[i], ids[j])
 

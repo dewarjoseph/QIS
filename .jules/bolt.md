@@ -1,0 +1,3 @@
+## 2024-05-24 - Batched Outer Product Memory Optimization
+**Learning:** In PyTorch, computing the mean of outer products over a batch dimension using `torch.bmm(rho.unsqueeze(2), rho.unsqueeze(1)).mean(0)` creates a massive intermediate tensor of size O(B N^2). This can quickly lead to Out-Of-Memory errors or slowdowns during training.
+**Action:** Always rewrite batched outer product means as a single matrix multiplication: `(rho.T @ rho) / rho.size(0)`. This reduces memory allocation directly to O(N^2).

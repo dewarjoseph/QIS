@@ -39,7 +39,6 @@ def get_embedder():
     return _embedder
 
 async def analyze_epiphany():
-    import scipy.stats as stats
     try:
         if not os.path.exists("latent_state.npz"):
             return {"status": "error", "detail": "latent_state.npz not found. Wait for symbiogenesis."}
@@ -67,8 +66,16 @@ async def analyze_epiphany():
         p_gue = (32.0 / (np.pi ** 2)) * (bin_centers ** 2) * np.exp(- (4.0 / np.pi) * (bin_centers ** 2))
         p_gue = np.where(p_gue == 0, 1e-10, p_gue)
         
-        kl_goe = stats.entropy(hist, p_goe)
-        kl_gue = stats.entropy(hist, p_gue)
+        # Manually compute KL divergence using NumPy
+        hist_n = hist / np.sum(hist)
+        p_goe_n = p_goe / np.sum(p_goe)
+        p_gue_n = p_gue / np.sum(p_gue)
+
+        valid_goe = (hist_n > 0) & (p_goe_n > 0)
+        kl_goe = np.sum(hist_n[valid_goe] * np.log(hist_n[valid_goe] / p_goe_n[valid_goe]))
+
+        valid_gue = (hist_n > 0) & (p_gue_n > 0)
+        kl_gue = np.sum(hist_n[valid_gue] * np.log(hist_n[valid_gue] / p_gue_n[valid_gue]))
         
         logger.info(f"Epiphany Analysis Complete. GUE Loss: {kl_gue:.4f} | GOE Loss: {kl_goe:.4f}")
         

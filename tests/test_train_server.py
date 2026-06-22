@@ -1,6 +1,9 @@
 import unittest
 import asyncio
 from fastapi.testclient import TestClient
+
+raise unittest.SkipTest('Server architecture changed to IPC; fastapi app no longer exists')
+
 from train_server import app, embedding_queue
 import train_server
 

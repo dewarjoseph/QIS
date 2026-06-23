@@ -395,7 +395,7 @@ class VectorizedEnergeticEngine:
         E_mean = self.internal_energy.mean(dim=0)
         E_sum = E_mean.unsqueeze(1) + E_mean.unsqueeze(0)
         E_sum = torch.clamp(E_sum, 0.0, 20.0)
-        corr = (rho_s.T @ rho_s) / self.batch_size
+        corr = (rho_s.T @ rho_s) / rho_s.size(0)
         growth = config.CONNECTION_GROWTH * torch.clamp(corr, min=0.0)
         decay = config.CONNECTION_DECAY * torch.abs(self.W) * (1.0 + E_sum)
         W_prev = self.W.clone()

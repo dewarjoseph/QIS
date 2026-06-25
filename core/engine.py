@@ -325,9 +325,24 @@ class VectorizedEnergeticEngine:
 
     def step(self, epsilon=0.5, clamp_ids=None, nudge_ids=None, nudge_targets=None,
              nudge_beta=0.0, momentum=0.0, inject_thermal_noise=False, W_abs_sum=None):
-        rho_s = torch.tanh(self.s)
-        net_input = rho_s @ self.W
-        neg_dE = rho_s.square().neg_().add_(1.0).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+        if not hasattr(self, '_rho_s') or self._rho_s.shape != self.s.shape:
+            self._rho_s = torch.empty_like(self.s)
+            self._net_input = torch.empty_like(self.s)
+            self._neg_dE = torch.empty_like(self.s)
+
+        torch.tanh(self.s, out=self._rho_s)
+        torch.matmul(self._rho_s, self.W, out=self._net_input)
+
+        # drho(s) = 1 - tanh(s)^2
+        torch.square(self._rho_s, out=self._neg_dE)
+        self._neg_dE.neg_().add_(1.0)
+
+        # grad = drho(s) * (W @ rho(s)) + biases - s
+        self._neg_dE.mul_(self._net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+
+        rho_s = self._rho_s
+        net_input = self._net_input
+        neg_dE = self._neg_dE
 
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
             if not isinstance(nudge_ids, torch.Tensor):
@@ -339,8 +354,11 @@ class VectorizedEnergeticEngine:
 
         self.velocities.mul_(momentum).add_(neg_dE)
         if inject_thermal_noise:
-            noise = torch.randn_like(self.velocities) * self.internal_energy
-            self.velocities.add_(noise)
+            if not hasattr(self, '_noise_buffer') or self._noise_buffer.shape != self.velocities.shape:
+                self._noise_buffer = torch.empty_like(self.velocities)
+            self._noise_buffer.normal_()
+            self._noise_buffer.mul_(self.internal_energy)
+            self.velocities.add_(self._noise_buffer)
         self.s.add_(self.velocities, alpha=epsilon)
         self.s.addcmul_(self.internal_energy, self.s, value=-config.DECOHERENCE_FACTOR)
 

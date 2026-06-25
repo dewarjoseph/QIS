@@ -1,0 +1,3 @@
+## 2026-10-24 - ⚡ Bolt: Vectorized Memory Optimizations
+**Learning:** In PyTorch high-frequency integration loops, dynamic memory allocations cause significant overhead. By pre-allocating buffers and utilizing in-place operations (`out=`, `.add_()`, `.normal_()`), we eliminate garbage collection pauses. Additionally, we optimized the computation of outer product means from O(B N^2) with `torch.bmm` to O(N^2) using the algebraically equivalent `(rho.T @ rho) / batch_size`.
+**Action:** Always pre-allocate buffers in physics simulation inner loops (`__init__` or `resize_batch`) and use `out=` and in-place tensor methods to prevent memory leaks and improve performance.

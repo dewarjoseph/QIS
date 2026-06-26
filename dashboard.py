@@ -68,7 +68,7 @@ import plotly.graph_objects as go
 
 st.title("Thermodynamic AI Dashboard")
 
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Control Panel & Telemetry", "Visualizations (Gallery)", "Config Tuning", "AI Inference Chat", "Dark Matter & Latent Grammar", "Quantum Glass Phase Monitor"])
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["⚙️ Controls", "📊 Gallery", "🎛️ Tuning", "💬 Chat", "🌌 Latent State", "🧊 Phase Monitor"])
 
 # --- TAB 1: Control Panel & Telemetry ---
 with tab1:

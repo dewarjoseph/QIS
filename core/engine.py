@@ -237,6 +237,10 @@ class VectorizedEnergeticEngine:
         self.W = torch.zeros((n_nodes, n_nodes), device=self.device)
         self.internal_energy = torch.full((batch_size, n_nodes), 0.5, device=self.device)
         self.time = 0.0
+        self._rho_s = torch.empty((batch_size, n_nodes), device=self.device)
+        self._net_input = torch.empty((batch_size, n_nodes), device=self.device)
+        self._neg_dE = torch.empty((batch_size, n_nodes), device=self.device)
+        self._noise = torch.empty((batch_size, n_nodes), device=self.device)
 
     def resize_batch(self, new_batch_size: int):
         if self.batch_size == new_batch_size:
@@ -245,6 +249,10 @@ class VectorizedEnergeticEngine:
         self.s = torch.empty((self.batch_size, self.N), device=self.device).uniform_(-0.1, 0.1)
         self.velocities = torch.zeros((self.batch_size, self.N), device=self.device)
         self.internal_energy = torch.full((self.batch_size, self.N), 0.5, device=self.device)
+        self._rho_s = torch.empty((self.batch_size, self.N), device=self.device)
+        self._net_input = torch.empty((self.batch_size, self.N), device=self.device)
+        self._neg_dE = torch.empty((self.batch_size, self.N), device=self.device)
+        self._noise = torch.empty((self.batch_size, self.N), device=self.device)
 
     def get_states(self) -> torch.Tensor:
         return _rho(self.s)
@@ -325,27 +333,28 @@ class VectorizedEnergeticEngine:
 
     def step(self, epsilon=0.5, clamp_ids=None, nudge_ids=None, nudge_targets=None,
              nudge_beta=0.0, momentum=0.0, inject_thermal_noise=False, W_abs_sum=None):
-        rho_s = torch.tanh(self.s)
-        net_input = rho_s @ self.W
-        neg_dE = rho_s.square().neg_().add_(1.0).mul_(net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
+        # ⚡ Bolt: Using out= to avoid dynamic allocations per step in the hot loop.
+        torch.tanh(self.s, out=self._rho_s)
+        torch.matmul(self._rho_s, self.W, out=self._net_input)
+        torch.square(self._rho_s, out=self._neg_dE).neg_().add_(1.0).mul_(self._net_input).add_(self.biases.unsqueeze(0)).sub_(self.s)
 
         if nudge_ids is not None and nudge_targets is not None and nudge_beta > 0:
             if not isinstance(nudge_ids, torch.Tensor):
                 nudge_ids = torch.tensor(nudge_ids, dtype=torch.long, device=self.device)
             if not isinstance(nudge_targets, torch.Tensor):
                 nudge_targets = torch.tensor(nudge_targets, dtype=self.s.dtype, device=self.device)
-            nudge_err = nudge_targets - rho_s[:, nudge_ids]
-            neg_dE[:, nudge_ids].add_(nudge_err, alpha=nudge_beta)
+            nudge_err = nudge_targets - self._rho_s[:, nudge_ids]
+            self._neg_dE[:, nudge_ids].add_(nudge_err, alpha=nudge_beta)
 
-        self.velocities.mul_(momentum).add_(neg_dE)
+        self.velocities.mul_(momentum).add_(self._neg_dE)
         if inject_thermal_noise:
-            noise = torch.randn_like(self.velocities) * self.internal_energy
-            self.velocities.add_(noise)
+            self._noise.normal_().mul_(self.internal_energy)
+            self.velocities.add_(self._noise)
         self.s.add_(self.velocities, alpha=epsilon)
         self.s.addcmul_(self.internal_energy, self.s, value=-config.DECOHERENCE_FACTOR)
 
-        net_input.sub_(self.s).clamp_(-10.0, 10.0).square_().mul_(0.5)
-        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(net_input)
+        self._net_input.sub_(self.s).clamp_(-10.0, 10.0).square_().mul_(0.5)
+        self.internal_energy.mul_(1.0 - config.THERMAL_COOLING).add_(self._net_input)
         if W_abs_sum is None:
             W_abs_sum = torch.sum(torch.abs(self.W), dim=1)
         self.internal_energy.add_(W_abs_sum, alpha=0.001 * self.dt)
@@ -430,6 +439,10 @@ class VectorizedEnergeticEngine:
         self.velocities = torch.zeros((new_batch_size, self.N), device=self.device)
         self.internal_energy = torch.full((new_batch_size, self.N), 0.5, device=self.device)
         self.time = 0.0
+        self._rho_s = torch.empty((new_batch_size, self.N), device=self.device)
+        self._net_input = torch.empty((new_batch_size, self.N), device=self.device)
+        self._neg_dE = torch.empty((new_batch_size, self.N), device=self.device)
+        self._noise = torch.empty((new_batch_size, self.N), device=self.device)
 
     def total_energy(self) -> float:
         return self.internal_energy.sum().item()

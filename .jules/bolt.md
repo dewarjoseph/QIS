@@ -1,0 +1,3 @@
+## YYYY-MM-DD - [Pre-allocated PyTorch Buffers and Optimized Contrastive Hebbian Products]
+**Learning:** In PyTorch high-frequency integration loops, dynamically allocating intermediate tensors across thousands of steps causes significant overhead. Additionally, calculating batched outer products via `torch.bmm` is less efficient memory-wise than rewriting it as `(rho.T @ rho) / batch_size`.
+**Action:** Pre-allocate intermediate buffers in the engine's initialization/resizing logic and utilize `out=` operations for basic functions. Refactor `torch.bmm` batched mean loops into direct matrix multiplications to speed up the Thermodynamic Training loop.

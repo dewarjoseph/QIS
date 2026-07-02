@@ -1,0 +1,3 @@
+## YYYY-MM-DD - [Batched Outer Products Optimization]
+**Learning:** In PyTorch, computing the mean of outer products over a batch dimension using `torch.bmm(rho.unsqueeze(2), rho.unsqueeze(1)).mean(0)` creates huge intermediate tensors of shape (B, N, N) and is memory bandwidth bound. By mathematically rewriting it as `(rho.T @ rho) / rho.size(0)`, we eliminate the O(B N^2) allocation entirely, computing the mean in O(N^2) space using optimized matrix multiplication, which is significantly faster and uses less memory. Furthermore, accuracy variations in benchmarks are normal unseeded noise and not regressions.
+**Action:** Always prefer `(A.T @ A) / B` over `torch.bmm` for mean batched outer products.

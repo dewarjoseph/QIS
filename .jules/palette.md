@@ -1,0 +1,3 @@
+## YYYY-MM-DD - Added Success Toast to Synthetic Data Generation
+**Learning:** Adding immediate feedback for long-running processes (like synthetic data generation via subprocess) greatly improves the UX and helps reassure the user that the action was successful before the page reruns. The existing implementation had a `spinner` during execution and an `error` state on failure, but completely lacked a success state, causing a jarring transition upon `st.rerun()`. Adding `st.toast` bridges this gap.
+**Action:** When working with Streamlit background processes or long async operations that end in a full page rerun (`st.rerun()`), always inject a brief `st.toast` or success indicator just prior to the rerun.

@@ -276,6 +276,7 @@ with tab5:
         if result.returncode != 0:
             st.error("Failed to synthesize synthetic structural grammar.")
         else:
+            st.toast("Synthetic data generated successfully!", icon="✨")
             st.rerun()
 
     if os.path.exists(latent_path):

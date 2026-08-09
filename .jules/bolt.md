@@ -1,0 +1,3 @@
+## 2026-08-09 - [Optimize batched outer product in dl/trainer.py]
+**Learning:** When computing the mean of outer products over a batch dimension (e.g., `torch.bmm(rho.unsqueeze(2), rho.unsqueeze(1)).mean(0)`), allocating memory for the full batched outer products is O(B N^2) which is highly inefficient. It can be mathematically rewritten as a single matrix multiplication `(rho.T @ rho) / rho.size(0)` which is O(N^2).
+**Action:** Always replace mean of batched outer products with direct matrix multiplication transposed over the batch dimension, taking care to divide by the tensor's batch dimension size (`rho.size(0)`) explicitly.

@@ -584,21 +584,22 @@ with tab6:
                     value=float(status_data.get("pink_noise_scale", 0.1)),
                     step=0.01, help="Base amplitude of tunneling noise")
 
-            if st.button("Apply Glass Phase Tuning", type="primary", width='stretch'):
-                tune_payload = {
-                    "wDisorder": new_w_disorder,
-                    "pinkNoiseAlpha": new_pink_alpha,
-                    "pinkNoiseScale": new_pink_scale,
-                }
-                try:
-                    tune_resp = requests.post(f"{SERVER_URL}/tune", json=tune_payload, timeout=5)
-                    if tune_resp.status_code == 200:
-                        st.toast("Physics parameters updated!", icon="✅")
-                        st.rerun()
-                    else:
-                        st.error(f"Tune failed: HTTP {tune_resp.status_code}")
-                except Exception as tune_err:
-                    st.error(f"Failed to apply tuning: {tune_err}")
+            if st.button("Apply Glass Phase Tuning", type="primary", use_container_width=True, help="Updates the engine with the selected quantum glass transition parameters."):
+                with st.spinner("Applying tuning parameters..."):
+                    tune_payload = {
+                        "wDisorder": new_w_disorder,
+                        "pinkNoiseAlpha": new_pink_alpha,
+                        "pinkNoiseScale": new_pink_scale,
+                    }
+                    try:
+                        tune_resp = requests.post(f"{SERVER_URL}/tune", json=tune_payload, timeout=5)
+                        if tune_resp.status_code == 200:
+                            st.toast("Physics parameters updated!", icon="✅")
+                            st.rerun()
+                        else:
+                            st.error(f"Tune failed: HTTP {tune_resp.status_code}")
+                    except Exception as tune_err:
+                        st.error(f"Failed to apply tuning: {tune_err}")
 
             st.divider()
 

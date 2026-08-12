@@ -76,13 +76,13 @@ with tab1:
 
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("Start Auto-Optimizer", width='stretch', help="Launches auto_optimizer.py in the background to tune hyperparameters."):
+        if st.button("Start Auto-Optimizer", use_container_width=True, help="Launches auto_optimizer.py in the background to tune hyperparameters."):
             with st.spinner("Starting auto_optimizer.py..."):
                 subprocess.Popen([sys.executable, "auto_optimizer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Auto-Optimizer triggered in the background!", icon="✅")
 
     with col2:
-        if st.button("Start Train Server", width='stretch', help="Initializes the FastAPI backend to process continuous physics."):
+        if st.button("Start Train Server", use_container_width=True, help="Initializes the FastAPI backend to process continuous physics."):
             with st.spinner("Starting train_server.py..."):
                 subprocess.Popen([sys.executable, "train_server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.toast("Train Server started in the background!", icon="✅")
@@ -98,7 +98,7 @@ with tab1:
             with open("baseline_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No baseline benchmark found. Click 'Generate Baseline' below to run the benchmark.")
+            st.info("No baseline benchmark found. Click **Generate Baseline** below to run the benchmark.", icon="💡")
 
         if st.button("📊 Generate Baseline", help="Executes the benchmark script to generate initial performance data."):
             with st.spinner("Running baseline benchmark (may take a moment)..."):
@@ -115,7 +115,7 @@ with tab1:
             with open("optimized_benchmark.txt", "r") as f:
                 st.code(f.read(), language="text")
         except FileNotFoundError:
-            st.info("No optimized benchmark found. Click 'Generate Optimized' below to run the tuning script.")
+            st.info("No optimized benchmark found. Click **Generate Optimized** below to run the tuning script.", icon="💡")
 
         if st.button("📈 Generate Optimized", help="Executes the tuning script to generate optimized performance data."):
             with st.spinner("Running optimized benchmark (may take a moment)..."):
@@ -159,13 +159,13 @@ with tab2:
                     st.rerun()
 
     if not found_images:
-        st.info("No visualizations generated yet. Click 'Generate Baseline Plots' or 'Generate Optimized Plots' above to generate visualizations.")
+        st.info("No visualizations generated yet. Click **Generate Baseline Plots** or **Generate Optimized Plots** above to generate visualizations.", icon="💡")
     else:
         for img_path in found_images:
             # Create a clean, human-readable title from the filename
             clean_title = img_path.replace('.png', '').replace('_', ' ').title()
             st.subheader(clean_title)
-            st.image(Image.open(img_path), width='stretch')
+            st.image(Image.open(img_path), use_container_width=True)
 
 # --- TAB 3: Config Tuning ---
 with tab3:
@@ -268,7 +268,7 @@ with tab5:
     latent_path = "latent_state.npz"
 
     if not os.path.exists(latent_path):
-        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or click 'Generate Synthetic Data' below to create a synthetic structure.")
+        st.info(f"No latent state artifact found at `{latent_path}`. Inject data in the Chat tab, or click **Generate Synthetic Data** below to create a synthetic structure.", icon="💡")
 
     if st.button("✨ Generate Synthetic Data", help="Executes mock_generator.py in the background to create a synthetic epistemological data structure for analysis."):
         with st.spinner("Synthesizing structural grammar..."):
@@ -334,7 +334,7 @@ with tab5:
                 title="3D Projection of Sparse Embeddings (Colored by Thermodynamic Heat)"
             )
             fig_3d.update_layout(margin=dict(l=0, r=0, b=0, t=40), height=600)
-            st.plotly_chart(fig_3d, width='stretch')
+            st.plotly_chart(fig_3d, use_container_width=True)
 
             st.divider()
 
@@ -424,7 +424,7 @@ with tab5:
                                 yaxis=dict(showgrid=False, zeroline=False, showticklabels=False))
                              )
                 fig_graph.update_layout(height=500)
-                st.plotly_chart(fig_graph, width='stretch')
+                st.plotly_chart(fig_graph, use_container_width=True)
 
             st.divider()
 
@@ -584,7 +584,7 @@ with tab6:
                     value=float(status_data.get("pink_noise_scale", 0.1)),
                     step=0.01, help="Base amplitude of tunneling noise")
 
-            if st.button("Apply Glass Phase Tuning", type="primary", width='stretch'):
+            if st.button("Apply Glass Phase Tuning", type="primary", use_container_width=True):
                 tune_payload = {
                     "wDisorder": new_w_disorder,
                     "pinkNoiseAlpha": new_pink_alpha,
@@ -634,7 +634,7 @@ with tab6:
                 showlegend=False,
             )
 
-            st.plotly_chart(phase_fig, width='stretch')
+            st.plotly_chart(phase_fig, use_container_width=True)
 
         else:
             st.warning(f"QIS server returned HTTP {status_response.status_code}")

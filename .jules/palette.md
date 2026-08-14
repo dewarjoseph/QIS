@@ -1,0 +1,3 @@
+## YYYY-MM-DD - Semantic Empty States and Streamlit Layout Parameter Deprecation
+**Learning:** Streamlit empty states (`st.info`) lack visual hierarchy without semantic icons, and Streamlit versions like 1.61.1 require `width='stretch'` instead of `use_container_width=True` for layout elements.
+**Action:** Always include semantic icons (e.g., `icon="💡"`) and bold Markdown call-to-actions in `st.info`/`st.warning` messages to improve discoverability. Do not blindly replace `width='stretch'` with `use_container_width=True` as older Streamlit versions may not support it or cause rendering issues.

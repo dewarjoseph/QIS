@@ -178,8 +178,10 @@ class EnergeticClassifier(BaseEstimator, ClassifierMixin):
                 rho_f = _rho(s_free)     # (batch, N)
                 
                 # Outer products averaged over batch
-                outer_clamped = torch.bmm(rho_c.unsqueeze(2), rho_c.unsqueeze(1)).mean(0)
-                outer_free = torch.bmm(rho_f.unsqueeze(2), rho_f.unsqueeze(1)).mean(0)
+                # ⚡ Bolt Optimization: Replace O(B N^2) torch.bmm allocation with O(N^2) (rho.T @ rho) matrix multiplication.
+                # Thermodynamic rationale: This reduces dynamic memory allocation and intermediate computation heat, driving efficiency closer to the Landauer limit.
+                outer_clamped = (rho_c.T @ rho_c) / rho_c.size(0)
+                outer_free = (rho_f.T @ rho_f) / rho_f.size(0)
                 dW = (outer_clamped - outer_free) / (self.nudge_strength + 1e-8)
 
                 # Track loss

@@ -1,0 +1,3 @@
+## 2024-08-19 - Streamlit Empty States and Call-to-Action Formatting
+**Learning:** In Streamlit, default `st.info` components for empty states can feel unstructured. Users often miss call-to-action references within plain text. Adding semantic icons (like 💡) and bolding the names of inline buttons (e.g., **Generate Baseline**) makes the required next steps much clearer and improves the visual hierarchy of empty states.
+**Action:** Always enhance Streamlit empty states by adding relevant `icon="..."` arguments to `st.info` and applying bold Markdown to button references to provide clear, actionable guidance.

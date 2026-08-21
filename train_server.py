@@ -203,48 +203,29 @@ def apply_tuning_params(params):
     except Exception as e:
         logger.warning(f"Failed to persist config changes to disk: {e}")
 
+PROCESSED_REQUESTS = set()
+
 class SwarmHandler(FileSystemEventHandler):
     def __init__(self, loop):
         self.loop = loop
 
-    def on_modified(self, event):
-        if event.is_directory:
-            return
-
-        filepath = event.src_path
-        filename = os.path.basename(filepath)
-        norm_path = os.path.normcase(os.path.abspath(filepath))
-        norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
-        norm_config = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
-
-        if norm_path == norm_config:
-            self.handle_config_change(filepath)
-            return
-
-        if norm_path.startswith(norm_ipc) and filename.startswith("req_") and filename.endswith(".json"):
-            time.sleep(0.02)
-            self.handle_ipc_request(filepath, filename)
-
     def on_created(self, event):
-        if event.is_directory:
-            return
-
-        filepath = event.src_path
-        filename = os.path.basename(filepath)
-        self.handle_file(event.src_path)
+        if not event.is_directory:
+            self.handle_file(event.src_path)
 
     def on_modified(self, event):
-        self.handle_file(event.src_path)
+        if not event.is_directory:
+            self.handle_file(event.src_path)
 
     def handle_file(self, filepath):
         if not filepath:
             return
         norm_path = os.path.normcase(os.path.abspath(filepath))
-        norm_tuning = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
+        norm_config = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
         norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
         filename = os.path.basename(filepath)
 
-        if norm_path == norm_tuning:
+        if norm_path == norm_config:
             self.handle_config_change(filepath)
             return
 

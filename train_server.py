@@ -416,5 +416,31 @@ async def main():
         bg_task.cancel()
         ipc_task.cancel()
 
+LOCK_FILE = os.path.join(IPC_DIR, "train_server.pid")
+
+def acquire_pid_lock():
+    os.makedirs(IPC_DIR, exist_ok=True)
+    if os.path.exists(LOCK_FILE):
+        try:
+            with open(LOCK_FILE, 'r') as f:
+                old_pid = int(f.read().strip())
+            if old_pid != os.getpid():
+                import ctypes
+                kernel32 = ctypes.windll.kernel32
+                PROCESS_QUERY_INFORMATION = 0x0400
+                handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION, False, old_pid)
+                if handle != 0:
+                    kernel32.CloseHandle(handle)
+                    logger.info(f"Another train_server.py instance (PID {old_pid}) is already active. Exiting.")
+                    sys.exit(0)
+        except Exception:
+            pass
+    try:
+        with open(LOCK_FILE, 'w') as f:
+            f.write(str(os.getpid()))
+    except Exception:
+        pass
+
 if __name__ == "__main__":
+    acquire_pid_lock()
     asyncio.run(main())

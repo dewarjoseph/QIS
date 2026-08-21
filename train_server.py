@@ -5,6 +5,7 @@ import re
 import json
 import uuid
 import time
+import traceback
 from threading import Thread
 
 import torch
@@ -212,14 +213,16 @@ class SwarmHandler(FileSystemEventHandler):
 
         filepath = event.src_path
         filename = os.path.basename(filepath)
+        norm_path = os.path.normcase(os.path.abspath(filepath))
+        norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
+        norm_config = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
 
-        if filepath == QIS_CONFIG_FILE:
+        if norm_path == norm_config:
             self.handle_config_change(filepath)
             return
 
-        if filepath.startswith(IPC_DIR) and filename.startswith("req_") and filename.endswith(".json"):
-            # Give it a tiny bit of time to ensure write is finished before reading
-            time.sleep(0.05)
+        if norm_path.startswith(norm_ipc) and filename.startswith("req_") and filename.endswith(".json"):
+            time.sleep(0.02)
             self.handle_ipc_request(filepath, filename)
 
     def on_created(self, event):
@@ -229,12 +232,16 @@ class SwarmHandler(FileSystemEventHandler):
         filepath = event.src_path
         filename = os.path.basename(filepath)
 
-        if filepath == QIS_CONFIG_FILE:
+        norm_path = os.path.normcase(os.path.abspath(filepath))
+        norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
+        norm_config = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
+
+        if norm_path == norm_config:
             self.handle_config_change(filepath)
             return
 
-        if filepath.startswith(IPC_DIR) and filename.startswith("req_") and filename.endswith(".json"):
-            time.sleep(0.05)
+        if norm_path.startswith(norm_ipc) and filename.startswith("req_") and filename.endswith(".json"):
+            time.sleep(0.02)
             self.handle_ipc_request(filepath, filename)
 
     def handle_config_change(self, filepath):
@@ -246,26 +253,21 @@ class SwarmHandler(FileSystemEventHandler):
             logger.error(f"Error parsing {filepath}: {e}")
 
     def handle_ipc_request(self, filepath, filename):
+        if not os.path.exists(filepath):
+            return
         try:
-            with open(filepath, 'r') as f:
+            with open(filepath, 'r', encoding='utf-8') as f:
                 req_data = json.load(f)
         except Exception as e:
-            logger.error(f"Error reading IPC request {filepath}: {e}")
             return
 
         # Extract type and UUID: req_TYPE_UUID.json
-        parts = filename.replace(".json", "").split("_", 2)
-        if len(parts) < 3:
+        match = re.match(r'^req_(.+)_(.+)\.json$', filename, re.IGNORECASE)
+        if not match:
             return
             
-        req_type = parts[1]
-        
-        # If the type is 'inject' and the filename has 'text', it might be req_inject_text_UUID
-        if req_type == "inject" and len(parts) >= 4 and parts[2] == "text":
-            req_type = "inject_text"
-            req_id = parts[3]
-        else:
-            req_id = parts[2]
+        req_type = match.group(1)
+        req_id = match.group(2)
             
         res_file = os.path.join(IPC_DIR, f"res_{req_id}.json")
 
@@ -353,17 +355,37 @@ class SwarmHandler(FileSystemEventHandler):
 
 
             except Exception as e:
+                logger.error(f"IPC Request processing failed for {req_type} ({filename}): {e}\n{traceback.format_exc()}")
                 response_data = {"status": "error", "detail": str(e)}
 
-            with open(res_file, 'w') as f:
-                json.dump(response_data, f)
+            try:
+                with open(res_file, 'w', encoding='utf-8') as f:
+                    json.dump(response_data, f)
+            except Exception as write_err:
+                logger.error(f"Failed to write res file {res_file}: {write_err}")
             
             try:
-                os.remove(filepath)
+                if os.path.exists(filepath):
+                    os.remove(filepath)
             except Exception:
                 pass
 
         asyncio.run_coroutine_threadsafe(process_request(), self.loop)
+
+async def ipc_polling_loop(handler):
+    in_flight = set()
+    while True:
+        try:
+            if os.path.exists(IPC_DIR):
+                for fname in os.listdir(IPC_DIR):
+                    if fname.startswith("req_") and fname.endswith(".json") and fname not in in_flight:
+                        in_flight.add(fname)
+                        fpath = os.path.join(IPC_DIR, fname)
+                        handler.handle_ipc_request(fpath, fname)
+                        in_flight.discard(fname)
+        except Exception:
+            pass
+        await asyncio.sleep(0.04)
 
 async def main():
     logger.info(f"Watching SWARM_DIR: {SWARM_DIR}")
@@ -376,6 +398,7 @@ async def main():
     observer.start()
 
     bg_task = asyncio.create_task(background_processing_loop())
+    ipc_task = asyncio.create_task(ipc_polling_loop(event_handler))
 
     try:
         while True:
@@ -386,6 +409,7 @@ async def main():
         observer.stop()
         observer.join()
         bg_task.cancel()
+        ipc_task.cancel()
 
 if __name__ == "__main__":
     asyncio.run(main())

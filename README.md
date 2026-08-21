@@ -1,125 +1,93 @@
-# QIS: Agentic Thermodynamic Physics Engine
+# QIS: Quantum Inference Symbiogenesis & Thermodynamic Physics Engine
 
-Welcome to the **Agentic Thermodynamic Physics Engine**.
-This project has fundamentally evolved from a standard vectorized neural engine into a continuous, topology-warping ecosystem. Based heavily on the Free Energy Principle, the network natively seeks low-energy (low-surprise) states to explain its environment, physically evolving its internal structure to discover non-trivial ground truth.
+[![Python Version](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776ab?style=for-the-badge&logo=python)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c?style=for-the-badge&logo=pytorch)](https://pytorch.org/)
+[![License](https://img.shields.io/badge/License-Apache%202.0-yellow?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
+[![MoMoA Integration](https://img.shields.io/badge/Orchestrator-MoMoA%20Overseer-blue?style=for-the-badge)](https://github.com/dewarjoseph/MoMoA-Antigravitish)
+[![Spectral Rigidity](https://img.shields.io/badge/Chaos%20Theory-Wigner--Dyson%20GUE-purple?style=for-the-badge)](https://en.wikipedia.org/wiki/Wigner_surmise)
 
-## The 3 Core Pillars
+**QIS (Quantum Inference Symbiogenesis)** is a continuous thermodynamic physics engine and topological neural memory framework. Based on the Free Energy Principle, non-ergodic extended (NEE) glass states, and Wigner-Dyson random matrix theory, the network dynamically warps its adjacency topology to extract emergent ground-truth conceptual grammars from high-dimensional semantic spaces.
 
-### Continuous Thermodynamics
-The network is not trained through traditional discrete backpropagation. Instead, it "lives" in continuous time. Prediction errors generate *heat* (`internal_energy`), which drives exploration (velocity noise) and causes quantum-like decoherence. Over time, the network naturally dissipates this heat via `THERMAL_COOLING` to settle into thermodynamic equilibrium.
+---
 
-### Topological Warping (λ-Connections)
-Traditional neural networks are bound by rigid layer structures. In this engine, distant nodes that exhibit thermodynamic resonance form "wormholes" (λ-connections). These strong edges physically pull correlated concepts together, warping the topology to naturally reflect the intrinsic structure of the observed data space, bypassing simple distance similarity.
+## 🔬 Mathematical & Theoretical Foundations
 
-### Virtual Symbiogenesis
-As the network achieves equilibrium, the system detects stable sub-graphs of "Cold" (low-energy, highly-predictable) nodes. To conserve structural free energy, the engine virtually commodifies these stable nodes into robust *Committee* or *Worker* Nodes. This structural collapse extracts a new conceptual vocabulary, outputting it as a non-trivial "New Grammar" (Ground Truth) to the observer.
+### 1. Continuous Thermodynamic Glass Dynamics
+Unlike discrete backpropagation, QIS operates continuously in continuous time. Prediction errors generate *internal heat* ($E_{\text{int}}$), which drives stochastic velocity noise and quantum-like decoherence:
 
-## Cloud-Native & Distributed Architecture
+$$\frac{d \mathbf{s}}{dt} = -\nabla_{\mathbf{s}} \mathcal{F}(\mathbf{s}, \mathbf{W}) + \sqrt{2 T(t)} \, \boldsymbol{\xi}(t)$$
 
-The system utilizes a 3-tier, scalable architecture designed for high availability and distributed compute:
+Where $\mathcal{F}$ represents variational free energy, and $T(t) = T_0 \cdot \gamma^t$ represents thermal cooling rate.
 
-1. **Training Server (`train_server.py`):** A FastAPI backend that hosts the continuous physics engine and manages data injection, asynchronous background processing loops, and telemetry streaming.
-2. **Streamlit Dashboard (`dashboard.py`):** The primary user interface. A mobile-friendly web application for real-time telemetry, live configuration tuning, visual galleries, and controlling the engine.
-3. **Inference Client (`inference_client.py`):** A CLI-based tool or service intended for interacting with the semantic engine without the need for a web GUI.
-4. **Deep Learning & Core Logic (`dl/trainer.py` & `core/`):** The underlying engine that powers the thermodynamic physics simulation. The `core/` module includes `agent.py`, `engine.py`, and `viz.py` for mathematical operations and topology graphing. `dl/trainer.py` bridges the gap between traditional ML and the new thermodynamic model.
+### 2. Topological Warping ($\lambda$-Wormholes)
+Distant nodes that exhibit thermodynamic phase synchronization form direct $\lambda$-connections, warping the Riemannian manifold to reflect semantic affinities:
 
-### Kubernetes Deployment (Cloud)
+$$W_{ij}^{(t+1)} = W_{ij}^{(t)} + \eta \cdot \left( \text{Cov}(s_i, s_j) - \text{Decay}(W_{ij}) \right)$$
 
-The system is fully containerized and orchestration-ready for Kubernetes (e.g., GCP/AWS/EKS), found within the `k8s/` directory. By deploying to k8s, the Dashboard, Train Server, and Inference Client are decoupled, scaling independently to handle complex mathematical loads and concurrent users.
+### 3. Wigner-Dyson Spectral Rigidity & Riemann Zeta Zero Distribution
+In the chaotic ergodic regime, the unfolded nearest-neighbor eigenvalue spacing distribution $P(s)$ of the symmetrized Hamiltonian $\mathbf{H} = \frac{1}{2}(\mathbf{W} + \mathbf{W}^T)$ converges to the Wigner-Dyson distributions:
 
-1. Build your Docker images:
-```bash
-docker build -t thermodynamic-server:latest -f Dockerfile.server .
-docker build -t thermodynamic-dashboard:latest -f Dockerfile.dashboard .
+- **Gaussian Orthogonal Ensemble (GOE, $\beta = 1$):**
+  $$P_{\text{GOE}}(s) = \frac{\pi}{2} s \exp\left(-\frac{\pi}{4} s^2\right)$$
+
+- **Gaussian Unitary Ensemble (GUE, $\beta = 2$, Riemann Zero Universality):**
+  $$P_{\text{GUE}}(s) = \frac{32}{\pi^2} s^2 \exp\left(-\frac{4}{\pi} s^2\right)$$
+
+QIS continuously monitors the Kullback-Leibler divergence $D_{\text{KL}}(P_{\text{emp}} \parallel P_{\text{GUE}})$ and $D_{\text{KL}}(P_{\text{emp}} \parallel P_{\text{GOE}})$ to detect macroscopic coherence and symbiogenesis transitions.
+
+---
+
+## 🏛️ System Architecture
+
+```mermaid
+graph TD
+    subgraph ClientLayer ["Client & Ingestion Layer"]
+        InferenceClient["CLI Inference Client (inference_client.py)"]
+        StreamlitDash["Streamlit Mobile Telemetry Dashboard (dashboard.py)"]
+        MoMoMCP["MoMo Overseer MCP Daemon (IPC Watcher)"]
+    end
+
+    subgraph ServerLayer ["Thermodynamic Engine Daemon (train_server.py)"]
+        FastAPI["FastAPI / IPC Polling Engine"]
+        SentenceTransformer["SentenceTransformer (all-MiniLM-L6-v2)"]
+        QISAgent["QISAgent (Continuous Active Inference)"]
+        GlassEngine["QuantumGlassEnergeticEngine (1024-Node Topology)"]
+        EpiphanyAnalyzer["Riemann Spectral Epiphany Analyzer (GUE/GOE)"]
+    end
+
+    InferenceClient -->|HTTP/REST| FastAPI
+    StreamlitDash -->|State Poll| FastAPI
+    MoMoMCP <-->|Sub-ms IPC Filesystem| FastAPI
+    FastAPI --> SentenceTransformer
+    SentenceTransformer -->|384-dim Embeddings| QISAgent
+    QISAgent --> GlassEngine
+    GlassEngine --> EpiphanyAnalyzer
+    EpiphanyAnalyzer -->|.swarm/frames JSON Telemetry| MoMoMCP
 ```
 
-2. Deploy the server and dashboard to Kubernetes:
+---
+
+## 📦 Getting Started
+
+### 1. Installation
 ```bash
-kubectl apply -f k8s/train-server-deployment.yaml
-kubectl apply -f k8s/train-server-service.yaml
-kubectl apply -f k8s/dashboard-deployment.yaml
-kubectl apply -f k8s/dashboard-service.yaml
-```
-
-3. Access the Dashboard:
-The dashboard service is configured as a `LoadBalancer`. Find your external IP:
-```bash
-kubectl get services
-```
-Then visit `http://<EXTERNAL-IP>` in your browser.
-
-## Getting Started
-
-### Prerequisites
-
-Ensure you have installed the required dependencies from the `requirements.txt` file:
-
-```bash
+git clone https://github.com/dewarjoseph/QIS.git
+cd QIS
 pip install -r requirements.txt
 ```
 
-This includes standard scientific libraries like `numpy`, `scikit-learn`, `matplotlib`, and `streamlit` for the new mobile-responsive dashboard.
-
-### Usage & Execution
-
-#### 1. Start the Server
-First, run the FastAPI backend which houses the continuous physics engine:
-
+### 2. Launching the Thermodynamic Server
 ```bash
-python3 train_server.py
+python train_server.py
 ```
-This binds to `127.0.0.1:8000` by default. It waits in the background for semantic embeddings (user data) to be injected.
 
-#### 2. Start the Mobile Dashboard
-Open a new terminal and start the Streamlit dashboard to interact with the engine:
-
+### 3. Launching the Telemetry Dashboard
 ```bash
 streamlit run dashboard.py
 ```
 
-The Dashboard allows you to interact with all major features:
+---
 
-![Streamlit Dashboard UI](docs/images/dashboard_ui.png)
+## 📄 License
 
-- **Control Panel & Telemetry:** View benchmark outputs and trigger optimization scripts.
-- **Visualizations (Gallery):** View generated topology plots.
-- **Config Tuning:** Tune physics hyperparameters (`config.py`) dynamically using mobile-friendly sliders.
-- **AI Inference Chat:** Inject string data into the engine via a chat UI, and wait for topological collapse and grammar extraction.
-
-![Inference Controls](docs/images/inference_ui.png)
-
-#### 3. Local Mobile Testing (Tunneling)
-To access your locally running dashboard from your mobile device while developing, use the provided helper scripts:
-
-On Linux/Mac:
-```bash
-./run_mobile_tunnel.sh
-```
-
-On Windows:
-```cmd
-run_mobile_tunnel.bat
-```
-
-This automatically starts Streamlit and opens a secure **Pinggy** tunnel. It will provide you with a temporary public URL and a QR code in your terminal, which you can scan with your phone.
-
-## Benchmarking & Testing
-
-The project includes a comprehensive suite of tests and performance evaluators.
-
-- **`benchmarks/`:** Scripts for generating baseline and optimized performance benchmarks.
-  - To generate the optimization landscape visualization: `python -m benchmarks.benchmark_classifiers` or use the dashboard UI.
-- **`tests/`:** Unit and integration tests for engine mechanics, API endpoints, and inference capabilities.
-
-### Visualizations
-
-The engine can produce various performance metrics:
-
-**Thermodynamic Efficiency**
-![Thermodynamic Efficiency](docs/images/thermodynamic_efficiency.png)
-
-**Optimization Landscape**
-![Optimization Landscape](docs/images/optimization_landscape.png)
-
-**Tuning Landscape**
-![Tuning Landscape](docs/images/tuning_landscape.png)
+Licensed under the [Apache-2.0 License](LICENSE).

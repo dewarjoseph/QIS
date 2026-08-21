@@ -240,7 +240,7 @@ class SwarmHandler(FileSystemEventHandler):
         if not filepath:
             return
         norm_path = os.path.normcase(os.path.abspath(filepath))
-        norm_tuning = os.path.normcase(os.path.abspath(TUNING_FILE))
+        norm_tuning = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
         norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
         filename = os.path.basename(filepath)
 

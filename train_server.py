@@ -318,6 +318,40 @@ class SwarmHandler(FileSystemEventHandler):
                 elif req_type == "analyze":
                     response_data = await analyze_epiphany()
 
+                elif req_type == "clear_state":
+                    while not embedding_queue.empty():
+                        try:
+                            embedding_queue.get_nowait()
+                            embedding_queue.task_done()
+                        except asyncio.QueueEmpty:
+                            break
+                    if os.path.exists("latent_state.npz"):
+                        try:
+                            os.remove("latent_state.npz")
+                        except Exception:
+                            pass
+                    LATEST_GRAMMAR = None
+                    global epoch_counter
+                    epoch_counter = 0
+                    if agent is not None and hasattr(agent, 'engine'):
+                        n_input = 384
+                        if config.TOPOLOGY_SIZE < n_input:
+                            config.TOPOLOGY_SIZE = n_input + 100
+                        agent = QISAgent(input_dim=n_input, output_dim=0)
+                    response_data = {"status": "success", "detail": "QIS state cleared and reset."}
+
+                elif req_type == "shutdown":
+                    response_data = {"status": "success", "detail": "QIS Server shutting down."}
+                    with open(res_file, 'w') as f:
+                        json.dump(response_data, f)
+                    try:
+                        os.remove(filepath)
+                    except Exception:
+                        pass
+                    logger.info("Shutdown requested via IPC. Exiting.")
+                    os._exit(0)
+
+
             except Exception as e:
                 response_data = {"status": "error", "detail": str(e)}
 

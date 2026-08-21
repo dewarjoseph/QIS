@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 # Global Variables
 LATEST_GRAMMAR = None
-agent = None
+agent = QISAgent(input_dim=384, output_dim=0)
 embedding_queue = asyncio.Queue()
 SWARM_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../MoMoA-Antigravitish/.swarm'))
 IPC_DIR = os.path.join(SWARM_DIR, 'ipc')

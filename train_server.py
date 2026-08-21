@@ -274,7 +274,7 @@ class SwarmHandler(FileSystemEventHandler):
                     embedding = req_data.get("embedding")
                     if embedding:
                         await embedding_queue.put(embedding)
-                        response_data = {"status": "Accepted"}
+                        response_data = {"status": "success", "detail": "Accepted"}
                     else:
                         response_data = {"status": "error", "detail": "No embedding provided"}
 
@@ -284,7 +284,7 @@ class SwarmHandler(FileSystemEventHandler):
                         embedder = get_embedder()
                         embedding = embedder.encode(text).tolist()
                         await embedding_queue.put(embedding)
-                        response_data = {"status": "Accepted", "embedding_dim": len(embedding)}
+                        response_data = {"status": "success", "detail": "Accepted", "embedding_dim": len(embedding)}
                     else:
                         response_data = {"status": "error", "detail": "No text provided"}
 

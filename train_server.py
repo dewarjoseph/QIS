@@ -42,11 +42,18 @@ def get_embedder():
 async def analyze_epiphany():
     import scipy.stats as stats
     try:
-        if not os.path.exists("latent_state.npz"):
+        W = None
+        if agent is not None and hasattr(agent, 'engine') and hasattr(agent.engine, 'W') and agent.engine.W is not None:
+            W = agent.engine.W
+        elif os.path.exists("latent_state.npz"):
+            data = np.load("latent_state.npz")
+            W = data['W']
+        elif os.path.exists(os.path.join(SWARM_DIR, "latent_state.npz")):
+            data = np.load(os.path.join(SWARM_DIR, "latent_state.npz"))
+            W = data['W']
+        else:
             return {"status": "error", "detail": "latent_state.npz not found. Wait for symbiogenesis."}
         
-        data = np.load("latent_state.npz")
-        W = data['W']
         H = (W + W.T) / 2.0
         evals = np.linalg.eigvalsh(H)
         evals = np.sort(evals)

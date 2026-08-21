@@ -44,7 +44,10 @@ async def analyze_epiphany():
     try:
         W = None
         if agent is not None and hasattr(agent, 'engine') and hasattr(agent.engine, 'W') and agent.engine.W is not None:
-            W = agent.engine.W
+            if isinstance(agent.engine.W, torch.Tensor):
+                W = agent.engine.W.detach().cpu().numpy()
+            else:
+                W = np.array(agent.engine.W)
         elif os.path.exists("latent_state.npz"):
             data = np.load("latent_state.npz")
             W = data['W']

@@ -231,17 +231,24 @@ class SwarmHandler(FileSystemEventHandler):
 
         filepath = event.src_path
         filename = os.path.basename(filepath)
+        self.handle_file(event.src_path)
 
+    def on_modified(self, event):
+        self.handle_file(event.src_path)
+
+    def handle_file(self, filepath):
+        if not filepath:
+            return
         norm_path = os.path.normcase(os.path.abspath(filepath))
+        norm_tuning = os.path.normcase(os.path.abspath(TUNING_FILE))
         norm_ipc = os.path.normcase(os.path.abspath(IPC_DIR))
-        norm_config = os.path.normcase(os.path.abspath(QIS_CONFIG_FILE))
+        filename = os.path.basename(filepath)
 
-        if norm_path == norm_config:
+        if norm_path == norm_tuning:
             self.handle_config_change(filepath)
             return
 
         if norm_path.startswith(norm_ipc) and filename.startswith("req_") and filename.endswith(".json"):
-            time.sleep(0.02)
             self.handle_ipc_request(filepath, filename)
 
     def handle_config_change(self, filepath):
@@ -253,6 +260,12 @@ class SwarmHandler(FileSystemEventHandler):
             logger.error(f"Error parsing {filepath}: {e}")
 
     def handle_ipc_request(self, filepath, filename):
+        if filename in PROCESSED_REQUESTS:
+            return
+        PROCESSED_REQUESTS.add(filename)
+        if len(PROCESSED_REQUESTS) > 10000:
+            PROCESSED_REQUESTS.clear()
+
         if not os.path.exists(filepath):
             return
         try:
@@ -359,8 +372,15 @@ class SwarmHandler(FileSystemEventHandler):
                 response_data = {"status": "error", "detail": str(e)}
 
             try:
-                with open(res_file, 'w', encoding='utf-8') as f:
+                tmp_res = res_file + ".tmp"
+                with open(tmp_res, 'w', encoding='utf-8') as f:
                     json.dump(response_data, f)
+                if os.path.exists(res_file):
+                    try:
+                        os.remove(res_file)
+                    except Exception:
+                        pass
+                os.replace(tmp_res, res_file)
             except Exception as write_err:
                 logger.error(f"Failed to write res file {res_file}: {write_err}")
             

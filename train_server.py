@@ -40,6 +40,7 @@ def get_embedder():
     return _embedder
 
 async def analyze_epiphany():
+    global agent
     import scipy.stats as stats
     try:
         W = None

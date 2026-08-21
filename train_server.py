@@ -352,18 +352,15 @@ class SwarmHandler(FileSystemEventHandler):
                 logger.error(f"IPC Request processing failed for {req_type} ({filename}): {e}\n{traceback.format_exc()}")
                 response_data = {"status": "error", "detail": str(e)}
 
-            try:
-                tmp_res = res_file + ".tmp"
-                with open(tmp_res, 'w', encoding='utf-8') as f:
-                    json.dump(response_data, f)
-                if os.path.exists(res_file):
-                    try:
-                        os.remove(res_file)
-                    except Exception:
-                        pass
-                os.replace(tmp_res, res_file)
-            except Exception as write_err:
-                logger.error(f"Failed to write res file {res_file}: {write_err}")
+            for attempt in range(5):
+                try:
+                    with open(res_file, 'w', encoding='utf-8') as f:
+                        json.dump(response_data, f)
+                    break
+                except Exception as write_err:
+                    if attempt == 4:
+                        logger.error(f"Failed to write res file {res_file}: {write_err}")
+                    time.sleep(0.02)
             
             try:
                 if os.path.exists(filepath):

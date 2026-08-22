@@ -1,0 +1,3 @@
+## YYYY-MM-DD - Enhance Streamlit Empty State UX with Icons and Bold Formatting
+**Learning:** Streamlit empty states (`st.info`) can appear bland and easy to gloss over. Users might miss critical actionable hints like "Click 'Generate Baseline'". Adding semantic icons (like `icon="💡"`) and formatting actionable elements in bold improves scanability and visual hierarchy, aligning with better empty state UX patterns.
+**Action:** When implementing placeholder or empty states using `st.info` or `st.warning` in Streamlit, always include relevant visual icons and emphasize inline call-to-action strings with bold markdown to guide user attention.

@@ -1,0 +1,3 @@
+## 2025-02-18 - Optimize bmm outer product
+**Learning:** In PyTorch, computing the mean of outer products over a batch dimension using `torch.bmm(rho.unsqueeze(2), rho.unsqueeze(1)).mean(0)` is inefficient and O(B N^2) in memory allocation. It can be mathematically rewritten as a simple matrix multiplication `(rho.T @ rho) / batch_size`, which operates in O(N^2) memory and is substantially faster because it relies on highly optimized BLAS GEMM kernels.
+**Action:** Replace `torch.bmm(...).mean(0)` with `(rho.T @ rho) / rho.size(0)` when calculating batched outer product averages in training loops.

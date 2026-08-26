@@ -1,0 +1,3 @@
+## YYYY-MM-DD - Optimize outer product computation in Equilibrium Propagation
+**Learning:** Batched outer products using torch.bmm(unsqueeze(2), unsqueeze(1)).mean(0) incur O(B N^2) memory allocations. This scalar bottleneck can be mathematically reduced to O(N^2) memory by expressing the mean outer product over the batch dimension as a single dense matrix multiplication: (rho.T @ rho) / batch_size, enforcing thermodynamic efficiency.
+**Action:** Replace batched outer products with matrix multiplications in high-frequency integration loops, ensuring variables like batch_size are explicitly derived from the local tensor size (rho.size(0)).

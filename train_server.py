@@ -41,7 +41,6 @@ def get_embedder():
 
 async def analyze_epiphany():
     global agent
-    import scipy.stats as stats
     try:
         W = None
         if agent is not None and hasattr(agent, 'engine') and hasattr(agent.engine, 'W') and agent.engine.W is not None:
@@ -79,8 +78,14 @@ async def analyze_epiphany():
         p_gue = (32.0 / (np.pi ** 2)) * (bin_centers ** 2) * np.exp(- (4.0 / np.pi) * (bin_centers ** 2))
         p_gue = np.where(p_gue == 0, 1e-10, p_gue)
         
-        kl_goe = stats.entropy(hist, p_goe)
-        kl_gue = stats.entropy(hist, p_gue)
+        def manual_entropy(P, Q):
+            P = P / np.sum(P)
+            Q = Q / np.sum(Q)
+            valid = (P > 0) & (Q > 0)
+            return np.sum(P[valid] * np.log(P[valid] / Q[valid]))
+
+        kl_goe = manual_entropy(hist, p_goe)
+        kl_gue = manual_entropy(hist, p_gue)
         
         logger.info(f"Epiphany Analysis Complete. GUE Loss: {kl_gue:.4f} | GOE Loss: {kl_goe:.4f}")
         
